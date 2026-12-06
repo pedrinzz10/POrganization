@@ -951,7 +951,7 @@
         "E01",
         "F01"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -1022,7 +1022,7 @@
       "dependencias": [
         "B14"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -1059,7 +1059,7 @@
       "dependencias": [
         "I03"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -1144,7 +1144,7 @@
       "dependencias": [
         "C01"
       ],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -2167,7 +2167,7 @@
         "E08",
         "E11"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -2222,7 +2222,7 @@
       "dependencias": [
         "E12"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -2294,7 +2294,7 @@
         "E02",
         "E03"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -2373,7 +2373,7 @@
         "E13",
         "E14"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -2460,7 +2460,7 @@
         "E14",
         "E15"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -2534,7 +2534,7 @@
         "E15",
         "E16"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3321,7 +3321,7 @@
         "F14"
       ],
       "conceito_angular": "Integração de biblioteca externa em componente: os dados vêm por input() e um computed() monta a configuração do gráfico.",
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3365,7 +3365,7 @@
         "E11"
       ],
       "conceito_angular": "Reuso entre features: a seção importa o TransactionFormComponent standalone da feature de finanças em modo compacto, configurado por input(), sem duplicar o formulário.",
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3404,7 +3404,7 @@
         "backend/src/main/java/com/porganization/finance/calendar/Holidays.java"
       ],
       "dependencias": [],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3459,7 +3459,7 @@
         "F17",
         "F08"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3511,7 +3511,7 @@
       "dependencias": [
         "F18"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3569,7 +3569,7 @@
         "I04"
       ],
       "conceito_angular": "Formulário dinâmico: os campos da regra de data mudam conforme o tipo escolhido (dia do mês + ajuste, ou N-ésimo dia útil), com validadores trocados em tempo de execução e a próxima data calculada num computed().",
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3624,7 +3624,7 @@
         "F18",
         "F11"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3678,7 +3678,7 @@
         "F18",
         "F19"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3736,7 +3736,7 @@
         "F21",
         "F22"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3793,7 +3793,7 @@
       "dependencias": [
         "F24"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3844,7 +3844,7 @@
       "dependencias": [
         "C05"
       ],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3898,7 +3898,7 @@
       "dependencias": [
         "I01"
       ],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -3944,7 +3944,7 @@
         "I01"
       ],
       "conceito_angular": "Service worker do Angular (SwPush): um script que roda fora da página e recebe notificações push mesmo com o app fechado.",
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4001,7 +4001,7 @@
         "C09"
       ],
       "conceito_angular": "FormArray e valores iniciais vindos de serviço: os lembretes do compromisso são um FormArray pré-preenchido com o padrão das configurações (exposto como signal), e o usuário pode adicionar ou remover itens.",
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4044,7 +4044,7 @@
         "I04",
         "F16"
       ],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4089,7 +4089,7 @@
         "I04"
       ],
       "conceito_angular": "Navegação para fora do app e retorno: o botão Conectar leva para a URL do Google, e a rota de Configurações lê o query param de retorno (?google=ok|erro) via input() com withComponentInputBinding() para mostrar o resultado.",
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4143,7 +4143,7 @@
       "dependencias": [
         "I06"
       ],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4196,7 +4196,7 @@
       "dependencias": [
         "I07"
       ],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4251,7 +4251,7 @@
       "dependencias": [
         "B04"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4325,7 +4325,7 @@
       "dependencias": [
         "T01"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4380,7 +4380,7 @@
         "C10"
       ],
       "conceito_angular": "Atualização otimista com signals: o computed() de progresso e a ordem (feitas no fim) derivam de um linkedSignal da lista, que muda na hora do clique e é restaurado se a chamada falhar.",
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4425,7 +4425,7 @@
         "T03"
       ],
       "conceito_angular": "Controle de formulário composto: os dias da semana são um FormControl<WeekDay[]> editado por um grupo de toggles (mat-button-toggle-group múltiplo), com validação de 'pelo menos um dia'.",
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4480,7 +4480,7 @@
         "T01",
         "I05"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4531,7 +4531,7 @@
       "dependencias": [
         "T04"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4585,7 +4585,7 @@
       "dependencias": [
         "T03"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4646,7 +4646,7 @@
         "frontend/src/app/features/settings/appearance.component.ts"
       ],
       "dependencias": [],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4717,7 +4717,7 @@
         "E08",
         "F11"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",

@@ -362,7 +362,7 @@ Regras:
       "E01",
       "F01"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -433,7 +433,7 @@ Regras:
     "dependencias": [
       "B14"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -470,7 +470,7 @@ Regras:
     "dependencias": [
       "I03"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -531,7 +531,7 @@ Regras:
     "story": "Como Pedro, quero criar um compromisso em segundos só com título, dia e hora.",
     "arquivos": ["backend/src/main/java/com/porganization/commitments/CommitmentController.java", "backend/src/main/java/com/porganization/commitments/CommitmentService.java", "backend/src/main/java/com/porganization/commitments/dto/CommitmentRequest.java", "backend/src/main/java/com/porganization/commitments/dto/CommitmentResponse.java"],
     "dependencias": ["C01"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "POST com title, date e startTime responde 201 com Location e o compromisso criado." },
       { "id": "CA2", "descricao": "POST sem title responde 400 apontando o campo." },
@@ -943,7 +943,7 @@ Regras:
       "E08",
       "E11"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -998,7 +998,7 @@ Regras:
     "dependencias": [
       "E12"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -1070,7 +1070,7 @@ Regras:
       "E02",
       "E03"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -1149,7 +1149,7 @@ Regras:
       "E13",
       "E14"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -1236,7 +1236,7 @@ Regras:
       "E14",
       "E15"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -1310,7 +1310,7 @@ Regras:
       "E15",
       "E16"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -1663,7 +1663,7 @@ Regras:
     "arquivos": ["frontend/src/app/features/finance/dashboard/finance-dashboard.page.ts", "frontend/src/app/features/finance/dashboard/charts/category-chart.component.ts", "frontend/src/app/features/finance/dashboard/charts/monthly-chart.component.ts"],
     "dependencias": ["F14"],
     "conceito_angular": "Integração de biblioteca externa em componente: os dados vêm por input() e um computed() monta a configuração do gráfico.",
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "O gráfico de categorias recebe as categorias e valores do dashboard, maiores primeiro." },
       { "id": "CA2", "descricao": "Mês sem dados mostra um estado vazio em vez de gráfico quebrado." }
@@ -1682,7 +1682,7 @@ Regras:
     "arquivos": ["backend/src/main/java/com/porganization/today/TodayService.java", "backend/src/main/java/com/porganization/today/TodayResponse.java", "frontend/src/app/features/today/sections/today-finance.component.ts"],
     "dependencias": ["F11", "E11"],
     "conceito_angular": "Reuso entre features: a seção importa o TransactionFormComponent standalone da feature de finanças em modo compacto, configurado por input(), sem duplicar o formulário.",
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Fatura com vencimento em 2 dias e não paga aparece em finance.dueSoon." },
       { "id": "CA2", "descricao": "Seção mostra alerta vermelho para orçamento ESTOURADO." }
@@ -1720,7 +1720,7 @@ Ajuste pedido depois da etapa 4, decidido na sessão de 2026-09-30: os fixos (F0
       "backend/src/main/java/com/porganization/finance/calendar/Holidays.java"
     ],
     "dependencias": [],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -1775,7 +1775,7 @@ Ajuste pedido depois da etapa 4, decidido na sessão de 2026-09-30: os fixos (F0
       "F17",
       "F08"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -1827,7 +1827,7 @@ Ajuste pedido depois da etapa 4, decidido na sessão de 2026-09-30: os fixos (F0
     "dependencias": [
       "F18"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -1885,7 +1885,7 @@ Ajuste pedido depois da etapa 4, decidido na sessão de 2026-09-30: os fixos (F0
       "I04"
     ],
     "conceito_angular": "Formulário dinâmico: os campos da regra de data mudam conforme o tipo escolhido (dia do mês + ajuste, ou N-ésimo dia útil), com validadores trocados em tempo de execução e a próxima data calculada num computed().",
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -1940,7 +1940,7 @@ Ajuste pedido depois da etapa 4, decidido na sessão de 2026-09-30: os fixos (F0
       "F18",
       "F11"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -1994,7 +1994,7 @@ Ajuste pedido depois da etapa 4, decidido na sessão de 2026-09-30: os fixos (F0
       "F18",
       "F19"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2052,7 +2052,7 @@ Ajuste pedido depois da etapa 4, decidido na sessão de 2026-09-30: os fixos (F0
       "F21",
       "F22"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2109,7 +2109,7 @@ Ajuste pedido depois da etapa 4, decidido na sessão de 2026-09-30: os fixos (F0
     "dependencias": [
       "F24"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2161,7 +2161,7 @@ Observação importante: no plano gratuito o Render desliga a API após um tempo
     "story": "Como Pedro, quero definir com quanto tempo de antecedência ser lembrado de um compromisso.",
     "arquivos": ["backend/src/main/resources/db/migration/V16__reminders.sql", "backend/src/main/java/com/porganization/notifications/Reminder.java", "backend/src/main/java/com/porganization/notifications/ReminderDispatcher.java", "backend/src/main/java/com/porganization/notifications/InternalCronController.java", "backend/src/main/java/com/porganization/notifications/NotificationChannel.java"],
     "dependencias": ["C05"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Compromisso às 15:00 com lembrete de 30 min é disparado por uma chamada entre 14:30 e 14:40, inclusive para ocorrências de recorrentes." },
       { "id": "CA2", "descricao": "Chamar o dispatch duas vezes não envia duplicado (notification_log único)." },
@@ -2181,7 +2181,7 @@ Observação importante: no plano gratuito o Render desliga a API após um tempo
     "story": "Como Pedro, quero receber no e-mail o lembrete dos compromissos importantes.",
     "arquivos": ["backend/src/main/java/com/porganization/notifications/email/EmailChannel.java", "backend/src/main/resources/templates/reminder-email.html", "backend/src/main/resources/application.yml", "backend/pom.xml"],
     "dependencias": ["I01"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "O e-mail chega com assunto 'Lembrete: <título> às <hora>' para o endereço do usuário." },
       { "id": "CA2", "descricao": "Falha no SMTP é registrada no log e não impede os demais lembretes do lote." }
@@ -2200,7 +2200,7 @@ Observação importante: no plano gratuito o Render desliga a API após um tempo
     "arquivos": ["frontend/ngsw-config.json", "frontend/src/app/core/push/push.service.ts", "frontend/src/app/features/settings/settings.page.ts", "backend/src/main/resources/db/migration/V17__push_subscriptions.sql", "backend/src/main/java/com/porganization/notifications/push/PushChannel.java", "backend/src/main/java/com/porganization/notifications/push/PushSubscriptionController.java"],
     "dependencias": ["I01"],
     "conceito_angular": "Service worker do Angular (SwPush): um script que roda fora da página e recebe notificações push mesmo com o app fechado.",
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Ativar notificações salva a assinatura no backend; desativar a remove." },
       { "id": "CA2", "descricao": "Assinatura que o provedor responde como expirada (404/410) é apagada automaticamente." },
@@ -2221,7 +2221,7 @@ Observação importante: no plano gratuito o Render desliga a API após um tempo
     "arquivos": ["backend/src/main/resources/db/migration/V18__notification_settings.sql", "backend/src/main/java/com/porganization/notifications/SettingsController.java", "frontend/src/app/features/settings/settings.page.ts", "frontend/src/app/features/commitments/form/commitment-form.dialog.ts"],
     "dependencias": ["I02", "I03", "C09"],
     "conceito_angular": "FormArray e valores iniciais vindos de serviço: os lembretes do compromisso são um FormArray pré-preenchido com o padrão das configurações (exposto como signal), e o usuário pode adicionar ou remover itens.",
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Compromisso criado pela quick add recebe o lembrete padrão (ex.: 30 min, push)." },
       { "id": "CA2", "descricao": "Remover o lembrete no formulário apaga o reminder daquele compromisso." }
@@ -2239,7 +2239,7 @@ Observação importante: no plano gratuito o Render desliga a API após um tempo
     "story": "Como Pedro, quero um lembrete de manhã com o que tenho no dia, o que revisar e o que pagar.",
     "arquivos": ["backend/src/main/java/com/porganization/notifications/DailyDigestService.java", "backend/src/main/resources/templates/daily-digest-email.html", "backend/src/main/java/com/porganization/notifications/InternalCronController.java"],
     "dependencias": ["I04", "F16"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Com horário 07:00, a primeira chamada de cron a partir das 07:00 envia o resumo; as seguintes no mesmo dia não." },
       { "id": "CA2", "descricao": "O conteúdo lista as contagens: N compromissos, N revisões, N vencimentos." }
@@ -2258,7 +2258,7 @@ Observação importante: no plano gratuito o Render desliga a API após um tempo
     "arquivos": ["backend/src/main/resources/db/migration/V19__google_connections.sql", "backend/src/main/java/com/porganization/integrations/google/GoogleOAuthController.java", "backend/src/main/java/com/porganization/integrations/google/GoogleOAuthService.java", "backend/src/main/java/com/porganization/integrations/google/TokenCrypto.java", "frontend/src/app/features/settings/google-calendar.component.ts"],
     "dependencias": ["I04"],
     "conceito_angular": "Navegação para fora do app e retorno: o botão Conectar leva para a URL do Google, e a rota de Configurações lê o query param de retorno (?google=ok|erro) via input() com withComponentInputBinding() para mostrar o resultado.",
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "O parâmetro state do OAuth é assinado e ligado ao usuário; state inválido no callback responde 400." },
       { "id": "CA2", "descricao": "O refresh token nunca é salvo em texto puro e nunca volta em resposta da API." },
@@ -2278,7 +2278,7 @@ Observação importante: no plano gratuito o Render desliga a API após um tempo
     "story": "Como Pedro, quero que o que eu criar no app apareça automaticamente no Google Agenda.",
     "arquivos": ["backend/src/main/java/com/porganization/integrations/google/GoogleCalendarClient.java", "backend/src/main/java/com/porganization/integrations/google/CommitmentSyncListener.java", "backend/src/main/java/com/porganization/integrations/google/RRuleMapper.java", "backend/src/main/resources/db/migration/V20__google_sync_columns.sql"],
     "dependencias": ["I06"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Criar compromisso gera 1 evento no Google e guarda o id; editar faz PATCH no mesmo evento; excluir faz DELETE." },
       { "id": "CA2", "descricao": "RecurrenceRule semanal seg/qua até 31/12 vira 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261231T235959Z'." },
@@ -2298,7 +2298,7 @@ Observação importante: no plano gratuito o Render desliga a API após um tempo
     "story": "Como Pedro, quero ver no app os eventos que criei direto no Google Agenda.",
     "arquivos": ["backend/src/main/java/com/porganization/integrations/google/GoogleImportService.java", "backend/src/main/resources/db/migration/V21__google_sync_state.sql", "backend/src/main/java/com/porganization/notifications/InternalCronController.java"],
     "dependencias": ["I07"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Evento novo no Google vira compromisso com source=GOOGLE; evento cancelado remove o compromisso." },
       { "id": "CA2", "descricao": "Evento que o app mesmo criou não é importado de volta." },
@@ -2345,7 +2345,7 @@ Hábitos que se repetem todo dia (ou em dias escolhidos da semana), marcados com
     "dependencias": [
       "B04"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2419,7 +2419,7 @@ Hábitos que se repetem todo dia (ou em dias escolhidos da semana), marcados com
     "dependencias": [
       "T01"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2474,7 +2474,7 @@ Hábitos que se repetem todo dia (ou em dias escolhidos da semana), marcados com
       "C10"
     ],
     "conceito_angular": "Atualização otimista com signals: o computed() de progresso e a ordem (feitas no fim) derivam de um linkedSignal da lista, que muda na hora do clique e é restaurado se a chamada falhar.",
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2519,7 +2519,7 @@ Hábitos que se repetem todo dia (ou em dias escolhidos da semana), marcados com
       "T03"
     ],
     "conceito_angular": "Controle de formulário composto: os dias da semana são um FormControl<WeekDay[]> editado por um grupo de toggles (mat-button-toggle-group múltiplo), com validação de 'pelo menos um dia'.",
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2574,7 +2574,7 @@ Hábitos que se repetem todo dia (ou em dias escolhidos da semana), marcados com
       "T01",
       "I05"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2625,7 +2625,7 @@ Hábitos que se repetem todo dia (ou em dias escolhidos da semana), marcados com
     "dependencias": [
       "T04"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2679,7 +2679,7 @@ Hábitos que se repetem todo dia (ou em dias escolhidos da semana), marcados com
     "dependencias": [
       "T03"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2749,7 +2749,7 @@ O visual do app segue o Intelly Design System (frontend/src/design-system/DESIGN
       "frontend/src/app/features/settings/appearance.component.ts"
     ],
     "dependencias": [],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
@@ -2829,7 +2829,7 @@ Uma tela que junta os números de tarefas, estudos e finanças. Os dados já exi
       "E08",
       "F11"
     ],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       {
         "id": "CA1",
