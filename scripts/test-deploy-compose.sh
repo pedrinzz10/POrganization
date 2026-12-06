@@ -35,6 +35,10 @@ has_explicit_tag() {
   [[ "$last" == *:* ]] && [ -n "${last#*:}" ]
 }
 
+read_env_tag() {
+  grep -E '^IMAGE_TAG=' "$1" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d ' \t\r\n' || true
+}
+
 COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
 ENV_EXAMPLE="$ROOT/deploy/.env.example"
 DEPLOY_SCRIPT="$ROOT/deploy/deploy.sh"
@@ -119,10 +123,10 @@ if [ -n "$COMPOSE_JSON" ]; then
     fi
 
     pg_img="$(jq -r '.services["porg-postgres"].image // ""' "$COMPOSE_JSON" | tr -d '\r')"
-    if has_explicit_tag "$pg_img" && [[ "$pg_img" != *:latest ]] && [[ "$pg_img" == *postgres:17* ]]; then
-      ok "T1 (CA1): imagem do porg-postgres tem tag explícita sem :latest ($pg_img)"
+    if [[ "$pg_img" =~ (^|/)postgres:17\.([0-9]+)-alpine$ ]] && [ "$((10#${BASH_REMATCH[2]}))" -ge 12 ]; then
+      ok "T1 (CA1): imagem do porg-postgres é postgres:17.12-alpine ou mais nova da linha 17 ($pg_img)"
     else
-      fail "T1 (CA1): imagem do porg-postgres inválida ou usando :latest ('$pg_img')"
+      fail "T1 (CA1): imagem do porg-postgres deve ser postgres:17.12-alpine ou mais nova da linha 17 (encontrado: '$pg_img')"
     fi
   fi
 
@@ -204,6 +208,20 @@ else
     fi
   fi
 
+  pg_traefik_enable="$(jq -r '.services["porg-postgres"].labels["traefik.enable"] // ""' "$COMPOSE_JSON" | tr -d '\r')"
+  if [ "$pg_traefik_enable" = "false" ]; then
+    ok "T2 (CA2): porg-postgres tem label traefik.enable=false"
+  else
+    fail "T2 (CA2): porg-postgres deve ter label traefik.enable=false (encontrado: '$pg_traefik_enable')"
+  fi
+
+  api_internal_dispatch="$(jq -r '.services["porg-api"].environment.INTERNAL_DISPATCH // ""' "$COMPOSE_JSON" | tr -d '\r')"
+  if [ "$api_internal_dispatch" = "true" ]; then
+    ok "T2 (CA2): porg-api define INTERNAL_DISPATCH=\"true\""
+  else
+    fail "T2 (CA2): porg-api deve definir INTERNAL_DISPATCH=\"true\" (encontrado: '$api_internal_dispatch')"
+  fi
+
   for svc in porg-postgres porg-api; do
     has_mem="$(jq -r --arg s "$svc" '(.services[$s].mem_limit // 0) | tostring | tonumber > 0' "$COMPOSE_JSON" 2>/dev/null | tr -d '\r' || echo "false")"
     has_hc="$(jq -r --arg s "$svc" '(.services[$s].healthcheck.test // []) | length > 0' "$COMPOSE_JSON" | tr -d '\r')"
@@ -259,6 +277,10 @@ if [[ "$args" == *" compose "* ]] && [[ "$args" == *" up "* ]]; then
 fi
 
 if [[ "$args" == *" compose "* ]] && [[ "$args" == *" pull "* ]]; then
+  if [ -n "${FAKE_PULL_FAIL_TAG:-}" ] && [ "$effective_tag" = "$FAKE_PULL_FAIL_TAG" ]; then
+    echo "erro simulado no pull de $effective_tag" >&2
+    exit 1
+  fi
   exit 0
 fi
 
@@ -342,6 +364,7 @@ EOF
   ) >"$TMP/t3b.out" 2>&1 || t3b_code=$?
 
   t3b_tag="$(tr -d ' \t\r\n' < "$T3B_DIR/.current_tag" 2>/dev/null || true)"
+  t3b_env_tag="$(read_env_tag "$T3B_DIR/.env")"
   first_up="$(grep -E 'args=.*compose (.* )?up( |$)' "$TMP/t3b.log" 2>/dev/null | head -n 1 || true)"
   last_up="$(grep -E 'args=.*compose (.* )?up( |$)' "$TMP/t3b.log" 2>/dev/null | tail -n 1 || true)"
 
@@ -352,6 +375,102 @@ EOF
     ok "T3 (CA3): tag nova unhealthy faz rollback para tag antiga e sai diferente de 0"
   else
     fail "T3 (CA3): cenário unhealthy/rollback falhou (exit=$t3b_code, .current_tag='$t3b_tag', first_up='$first_up', last_up='$last_up')"
+  fi
+
+  if [ "$t3b_env_tag" = "sha-old111" ]; then
+    ok "T3 (CA3): após rollback, IMAGE_TAG no .env volta para sha-old111"
+  else
+    fail "T3 (CA3): após rollback, IMAGE_TAG no .env deveria ser sha-old111 (encontrado: '$t3b_env_tag')"
+  fi
+
+  # T3c (a): compose pull falhando para a tag nova -> sai != 0, não grava .current_tag e .env mantém tag anterior
+  T3C_DIR="$TMP/t3-pull-fail-new"
+  mkdir -p "$T3C_DIR"
+  cp "$DEPLOY_SCRIPT" "$T3C_DIR/deploy.sh"
+  [ -f "$COMPOSE_FILE" ] && cp "$COMPOSE_FILE" "$T3C_DIR/docker-compose.yml" || touch "$T3C_DIR/docker-compose.yml"
+  printf 'IMAGE_TAG=sha-old111\n' > "$T3C_DIR/.env"
+  printf 'sha-old111\n' > "$T3C_DIR/.current_tag"
+
+  t3c_code=0
+  (
+    cd "$T3C_DIR"
+    PATH="$FAKEBIN:$PATH" \
+    FAKE_DOCKER_LOG="$TMP/t3c.log" \
+    FAKE_DOCKER_RUNNING_TAG="$TMP/t3c.running" \
+    FAKE_HEALTH_MODE="healthy" \
+    FAKE_PULL_FAIL_TAG="sha-nopull" \
+    HEALTH_TIMEOUT=2 \
+    bash ./deploy.sh sha-nopull
+  ) >"$TMP/t3c.out" 2>&1 || t3c_code=$?
+
+  t3c_tag="$(tr -d ' \t\r\n' < "$T3C_DIR/.current_tag" 2>/dev/null || true)"
+  t3c_env_tag="$(read_env_tag "$T3C_DIR/.env")"
+  if [ "$t3c_code" -ne 0 ] && [ "$t3c_tag" = "sha-old111" ] && [ "$t3c_env_tag" = "sha-old111" ]; then
+    ok "T3 (CA3): pull falhando para tag nova sai != 0, preserva .current_tag e IMAGE_TAG no .env"
+  else
+    fail "T3 (CA3): pull falhando para tag nova falhou (exit=$t3c_code, .current_tag='$t3c_tag', .env IMAGE_TAG='$t3c_env_tag')"
+  fi
+
+  # T3d (b): rollback quando pull da tag antiga falha, mas a imagem já existe localmente
+  T3D_DIR="$TMP/t3-rollback-pull-fail-old"
+  mkdir -p "$T3D_DIR"
+  cp "$DEPLOY_SCRIPT" "$T3D_DIR/deploy.sh"
+  [ -f "$COMPOSE_FILE" ] && cp "$COMPOSE_FILE" "$T3D_DIR/docker-compose.yml" || touch "$T3D_DIR/docker-compose.yml"
+  printf 'IMAGE_TAG=sha-old111\n' > "$T3D_DIR/.env"
+  printf 'sha-old111\n' > "$T3D_DIR/.current_tag"
+
+  t3d_code=0
+  (
+    cd "$T3D_DIR"
+    PATH="$FAKEBIN:$PATH" \
+    FAKE_DOCKER_LOG="$TMP/t3d.log" \
+    FAKE_DOCKER_RUNNING_TAG="$TMP/t3d.running" \
+    FAKE_HEALTH_MODE="unhealthy" \
+    FAKE_BAD_TAG="sha-bad333" \
+    FAKE_PULL_FAIL_TAG="sha-old111" \
+    HEALTH_TIMEOUT=2 \
+    bash ./deploy.sh sha-bad333
+  ) >"$TMP/t3d.out" 2>&1 || t3d_code=$?
+
+  t3d_tag="$(tr -d ' \t\r\n' < "$T3D_DIR/.current_tag" 2>/dev/null || true)"
+  t3d_env_tag="$(read_env_tag "$T3D_DIR/.env")"
+  t3d_first_up="$(grep -E 'args=.*compose (.* )?up( |$)' "$TMP/t3d.log" 2>/dev/null | head -n 1 || true)"
+  t3d_last_up="$(grep -E 'args=.*compose (.* )?up( |$)' "$TMP/t3d.log" 2>/dev/null | tail -n 1 || true)"
+
+  if [ "$t3d_code" -ne 0 ] \
+    && [ "$t3d_tag" = "sha-old111" ] \
+    && [ "$t3d_env_tag" = "sha-old111" ] \
+    && [[ "$t3d_first_up" == tag=sha-bad333* ]] \
+    && [[ "$t3d_last_up" == tag=sha-old111* ]]; then
+    ok "T3 (CA3): rollback sobe tag antiga mesmo quando pull da tag antiga falha"
+  else
+    fail "T3 (CA3): rollback com pull da tag antiga falhando falhou (exit=$t3d_code, .current_tag='$t3d_tag', .env='$t3d_env_tag', first_up='$t3d_first_up', last_up='$t3d_last_up')"
+  fi
+
+  # T3e (d): primeiro deploy sem .current_tag que falha não deixa .env apontando para a tag quebrada
+  T3E_DIR="$TMP/t3-first-deploy-fail"
+  mkdir -p "$T3E_DIR"
+  cp "$DEPLOY_SCRIPT" "$T3E_DIR/deploy.sh"
+  [ -f "$COMPOSE_FILE" ] && cp "$COMPOSE_FILE" "$T3E_DIR/docker-compose.yml" || touch "$T3E_DIR/docker-compose.yml"
+  printf 'IMAGE_TAG=latest\n' > "$T3E_DIR/.env"
+
+  t3e_code=0
+  (
+    cd "$T3E_DIR"
+    PATH="$FAKEBIN:$PATH" \
+    FAKE_DOCKER_LOG="$TMP/t3e.log" \
+    FAKE_DOCKER_RUNNING_TAG="$TMP/t3e.running" \
+    FAKE_HEALTH_MODE="unhealthy" \
+    FAKE_BAD_TAG="sha-bad333" \
+    HEALTH_TIMEOUT=2 \
+    bash ./deploy.sh sha-bad333
+  ) >"$TMP/t3e.out" 2>&1 || t3e_code=$?
+
+  t3e_env_tag="$(read_env_tag "$T3E_DIR/.env")"
+  if [ "$t3e_code" -ne 0 ] && [ ! -f "$T3E_DIR/.current_tag" ] && [ "$t3e_env_tag" != "sha-bad333" ]; then
+    ok "T3 (CA3): primeiro deploy sem .current_tag que falha não deixa .env na tag quebrada"
+  else
+    fail "T3 (CA3): primeiro deploy sem .current_tag que falha deixou estado inválido (exit=$t3e_code, has_current_tag=$([ -f "$T3E_DIR/.current_tag" ] && echo yes || echo no), .env IMAGE_TAG='$t3e_env_tag')"
   fi
 fi
 
@@ -365,6 +484,15 @@ if [ ! -f "$WORKFLOW_FILE" ]; then
 else
   wf_json="$TMP/backend-workflow.json"
   yaml_to_json "$WORKFLOW_FILE" > "$wf_json"
+
+  wf_cancel="$(jq -r '.concurrency["cancel-in-progress"] | tostring' "$wf_json" | tr -d '\r')"
+  if [ "$wf_cancel" = "false" ] \
+    || [[ "$wf_cancel" == *"github.ref != 'refs/heads/main'"* ]] \
+    || [[ "$wf_cancel" == *'github.ref != "refs/heads/main"'* ]]; then
+    ok "T4 (CA4): concurrency do workflow não cancela execuções em andamento na main ($wf_cancel)"
+  else
+    fail "T4 (CA4): concurrency do workflow não pode ter cancel-in-progress true incondicional na main (encontrado: '$wf_cancel')"
+  fi
 
   has_deploy="$(jq -r '.jobs.deploy != null' "$wf_json" | tr -d '\r')"
   if [ "$has_deploy" != "true" ]; then
