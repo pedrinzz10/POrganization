@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: backend-${{ github.ref }}
-  cancel-in-progress: true
+  # Nunca cancela um run da main no meio do deploy
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # Descobre se o push/PR mexeu no backend. O job "backend" roda em todo PR, mas é pulado

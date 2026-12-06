@@ -6,7 +6,7 @@ name: porganization
 services:
   porg-postgres:
     # Tag exata (nunca latest): o upgrade de versão é decisão manual
-    image: postgres:17.6-alpine
+    image: postgres:17.12-alpine
     container_name: porg-postgres
     restart: unless-stopped
     mem_limit: 512m
@@ -27,6 +27,8 @@ services:
       - maintenance_work_mem=64MB
       - -c
       - max_connections=30
+    labels:
+      traefik.enable: "false"
     volumes:
       - porg_pgdata:/var/lib/postgresql/data
     networks:
@@ -74,8 +76,8 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
       GOOGLE_TOKEN_KEY: ${GOOGLE_TOKEN_KEY:-}
-      # Jobs @Scheduled dentro da API (porganization.jobs.internal-dispatch=true)
-      PORGANIZATION_JOBS_INTERNAL_DISPATCH: "true"
+      # Jobs @Scheduled dentro da API (variável lida pela V07)
+      INTERNAL_DISPATCH: "true"
     networks:
       - porg_internal
       - traefik
