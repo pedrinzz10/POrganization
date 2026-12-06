@@ -37,7 +37,7 @@ trap cleanup EXIT
 ok() { echo "ok: $1"; }
 fail() { echo "FALHA: $1"; failures=$((failures + 1)); }
 
-mkdir -p "$TMP/restic-repo" "$TMP/local-backups" "$TMP/tmp" "$TMP/bin" "$TMP/home"
+mkdir -p "$TMP/restic-repo" "$TMP/tmp" "$TMP/bin" "$TMP/home"
 export TMPDIR="$TMP/tmp"
 
 # Se restic não estiver instalado localmente, usa um shim via Docker (restic/restic:latest)
@@ -63,7 +63,7 @@ for arg in "\$@"; do
     break
   fi
 done
-MSYS_NO_PATHCONV=1 exec docker run --rm "\${stdin_flag[@]}" ${USER_ARGS[*]:-} \\
+MSYS_NO_PATHCONV=1 exec docker run --rm --hostname porg-test "\${stdin_flag[@]}" ${USER_ARGS[*]:-} \\
   -v "$HOST_TMP:$TMP" \\
   -w "\$workdir" \\
   -e HOME="$TMP/home" \\
@@ -76,10 +76,20 @@ WRAPPER
   export PATH="$TMP/bin:$PATH"
 fi
 
+file_mode() {
+  stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"
+}
+
+supports_posix_perms() {
+  local probe="$TMP/perm-probe"
+  (umask 022; mkdir -p "$probe"; chmod 700 "$probe")
+  [ "$(file_mode "$probe")" = "700" ]
+}
+
 wait_postgres() {
   local name="$1"
   for _ in $(seq 1 30); do
-    if docker exec "$name" pg_isready -U postgres -d postgres >/dev/null 2>&1; then
+    if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
@@ -179,7 +189,7 @@ else
   fi
 
   code=0
-  out="$(bash "$BACKUP_SCRIPT" 2>&1)" || code=$?
+  out="$(umask 022 && bash "$BACKUP_SCRIPT" 2>&1)" || code=$?
   if [ "$code" -ne 0 ]; then
     fail "T1 (CA1): porg-backup.sh falhou com container ativo (exit $code): $out"
   else
@@ -188,6 +198,52 @@ else
       ok "T1 (CA1): backup com container ativo criou 1 snapshot"
     else
       fail "T1 (CA1): esperado 1 snapshot após backup, encontrado $snaps"
+    fi
+
+    # (a) permissões sob umask 022: BACKUP_DIR=700 e .dump=600
+    dir_mode=""
+    dump_mode=""
+    if supports_posix_perms; then
+      dir_mode="$(file_mode "$BACKUP_DIR" 2>/dev/null || true)"
+      dump_file="$(find "$BACKUP_DIR" -maxdepth 1 -name '*.dump' | sort | tail -n 1)"
+      if [ -n "$dump_file" ]; then
+        dump_mode="$(file_mode "$dump_file" 2>/dev/null || true)"
+      fi
+    else
+      # Em NTFS (Git Bash/Windows), chmod 700/600 não é persistido pelo stat; valida em container Linux real.
+      HOST_BACKUP_SCRIPT="$BACKUP_SCRIPT"
+      if command -v cygpath >/dev/null 2>&1; then
+        HOST_BACKUP_SCRIPT="$(cygpath -m "$BACKUP_SCRIPT")"
+      fi
+      perm_out="$(MSYS_NO_PATHCONV=1 docker run --rm \
+        -v "$HOST_BACKUP_SCRIPT:/porg-backup.sh:ro" \
+        postgres:17 bash -euo pipefail -c '
+          mkdir -p /tmp/fakebin
+          printf "#!/usr/bin/env bash\nprintf \"PGDMP_DUMMY_DATA\\n\"\n" > /tmp/fakebin/docker
+          printf "#!/usr/bin/env bash\nexit 0\n" > /tmp/fakebin/restic
+          chmod +x /tmp/fakebin/docker /tmp/fakebin/restic
+          export PATH="/tmp/fakebin:$PATH"
+          export RESTIC_REPOSITORY=/tmp/fake-repo RESTIC_PASSWORD=fake-pass
+          export BACKUP_DIR=/tmp/porg-perm-dir
+          umask 022
+          bash /porg-backup.sh >/dev/null
+          dump="$(find "$BACKUP_DIR" -maxdepth 1 -name "*.dump" | sort | tail -n 1)"
+          printf "dir=%s\ndump=%s\n" "$(stat -c "%a" "$BACKUP_DIR")" "$(stat -c "%a" "$dump")"
+        ' 2>&1 || true)"
+      dir_mode="$(printf '%s\n' "$perm_out" | sed -n 's/^dir=//p' | tail -n 1)"
+      dump_mode="$(printf '%s\n' "$perm_out" | sed -n 's/^dump=//p' | tail -n 1)"
+    fi
+
+    if [ "$dir_mode" = "700" ]; then
+      ok "T1 (CA1): BACKUP_DIR criado com modo 700 mesmo sob umask 022"
+    else
+      fail "T1 (CA1): BACKUP_DIR deveria ter modo 700 sob umask 022 (atual: ${dir_mode:-desconhecido})"
+    fi
+
+    if [ "$dump_mode" = "600" ]; then
+      ok "T1 (CA1): arquivo .dump criado com modo 600 mesmo sob umask 022"
+    else
+      fail "T1 (CA1): arquivo .dump deveria ter modo 600 sob umask 022 (atual: ${dump_mode:-desconhecido})"
     fi
   fi
 
@@ -212,6 +268,41 @@ else
     echo "ERRO DE SETUP: $CONTAINER não voltou após docker start" >&2
     exit 1
   fi
+
+  # (b) retenção real agrupada por tag (não por caminho): 9 dumps com nomes e datas distintas
+  # + 1 backup novo = 10 snapshots; política 7d/4w/6m deve remover os 3 excedentes e manter 7.
+  mkdir -p "$TMP/retention-repo" "$TMP/retention-seed"
+  RESTIC_REPOSITORY="$TMP/retention-repo" restic init >/dev/null
+  for day in 01 02 03 04 05 06 07 08 09; do
+    seed_dump="$TMP/retention-seed/porg-202501${day}-033000.dump"
+    printf 'dump-simulado-dia-%s\n' "$day" > "$seed_dump"
+    RESTIC_REPOSITORY="$TMP/retention-repo" restic backup \
+      --tag porganization \
+      --time "2025-01-${day} 03:30:00" \
+      "$seed_dump" >/dev/null
+  done
+  code=0
+  out="$(RESTIC_REPOSITORY="$TMP/retention-repo" BACKUP_DIR="$TMP/retention-backups" bash "$BACKUP_SCRIPT" 2>&1)" || code=$?
+  if [ "$code" -ne 0 ]; then
+    fail "T1 (CA1): porg-backup.sh falhou no teste de retenção real (exit $code): $out"
+  else
+    snaps_retained="$(RESTIC_REPOSITORY="$TMP/retention-repo" count_snapshots)"
+    if [ "$snaps_retained" = "7" ]; then
+      ok "T1 (CA1): retenção real agrupou snapshots de caminhos distintos por tag e reduziu de 10 para 7"
+    else
+      fail "T1 (CA1): retenção real deveria agrupar por tag e manter 7 snapshots (de 10 com nomes distintos), mas manteve $snaps_retained"
+    fi
+  fi
+
+  # (c) bit de execução no git (100755) nos scripts em deploy/backup/
+  for tracked_script in deploy/backup/porg-backup.sh deploy/backup/porg-restore-check.sh; do
+    git_mode="$(git -C "$ROOT" ls-files -s -- "$tracked_script" | awk '{print $1}')"
+    if [ "$git_mode" = "100755" ]; then
+      ok "T1 (CA1): $tracked_script tem modo 100755 no git"
+    else
+      fail "T1 (CA1): $tracked_script precisa ter modo 100755 no git (atual: ${git_mode:-não rastreado})"
+    fi
+  done
 fi
 
 # ---------- T2 (CA2): porg-restore-check.sh ----------
@@ -219,6 +310,15 @@ echo "== T2 (CA2): porg-restore-check.sh"
 if [ ! -f "$RESTORE_CHECK_SCRIPT" ]; then
   fail "T2 (CA2): $RESTORE_CHECK_SCRIPT não encontrado"
 else
+  # (f) espera o Postgres descartável por TCP (pg_isready com -h 127.0.0.1)
+  pg_isready_lines="$(grep -vE '^[[:space:]]*#' "$RESTORE_CHECK_SCRIPT" | { grep -E '\bpg_isready\b' || true; })"
+  if [ -n "$pg_isready_lines" ] \
+    && ! printf '%s\n' "$pg_isready_lines" | grep -qvE '(-h[[:space:]]*127\.0\.0\.1|--host[= ]127\.0\.0\.1)'; then
+    ok "T2 (CA2): porg-restore-check.sh aguarda Postgres descartável por TCP (pg_isready -h 127.0.0.1)"
+  else
+    fail "T2 (CA2): porg-restore-check.sh precisa chamar pg_isready com -h 127.0.0.1 para aguardar TCP"
+  fi
+
   snaps_now="$(count_snapshots)"
   if [ "$snaps_now" -lt 1 ]; then
     fail "T2 (CA2): nenhum snapshot no repositório restic para testar o restore"
@@ -256,6 +356,44 @@ EOF
       fail "T2 (CA2): porg-restore-check.sh deveria falhar após apagar linha no container restaurado (saiu 0)"
     else
       ok "T2 (CA2): porg-restore-check.sh detectou divergência após apagar linha no container restaurado (exit $code)"
+    fi
+
+    # (e) comparação nos dois sentidos: tabela que existe só no banco restaurado deve falhar
+    EXTRA_HOOK_MARKER="$TMP/extra-hook-ran"
+    EXTRA_HOOK_SCRIPT="$TMP/extra-table-in-restored.sh"
+    cat > "$EXTRA_HOOK_SCRIPT" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+restored_container="\$1"
+touch "$EXTRA_HOOK_MARKER"
+docker exec "\$restored_container" psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
+  -c "CREATE TABLE v10_so_no_restaurado (id INT); INSERT INTO v10_so_no_restaurado VALUES (1);" >/dev/null
+EOF
+    chmod +x "$EXTRA_HOOK_SCRIPT"
+
+    code=0
+    out="$(BEFORE_COMPARE_HOOK="$EXTRA_HOOK_SCRIPT" bash "$RESTORE_CHECK_SCRIPT" 2>&1)" || code=$?
+    if [ ! -f "$EXTRA_HOOK_MARKER" ]; then
+      fail "T2 (CA2): BEFORE_COMPARE_HOOK não executou no teste de tabela extra no restaurado (exit $code): $out"
+    elif [ "$code" -eq 0 ]; then
+      fail "T2 (CA2): porg-restore-check.sh deveria falhar quando existe tabela só no banco restaurado (saiu 0)"
+    else
+      ok "T2 (CA2): porg-restore-check.sh detectou tabela extra presente só no banco restaurado (exit $code)"
+    fi
+
+    # (d) restore-check filtra pela tag porganization mesmo havendo snapshot mais novo de outra tag
+    printf 'arquivo de outro servico\n' > "$TMP/outro-servico.txt"
+    restic backup --tag outro-servico --time "2030-01-01 00:00:00" "$TMP/outro-servico.txt" >/dev/null
+
+    code=0
+    out="$(bash "$RESTORE_CHECK_SCRIPT" 2>&1)" || code=$?
+    if [ "$code" -ne 0 ]; then
+      fail "T2 (CA2): porg-restore-check.sh deve restaurar snapshot da tag porganization mesmo com snapshot mais novo de outra tag (exit $code): $out"
+    elif printf '%s\n' "$out" | grep -qE 'v10_itens[^0-9]+3([^0-9]|$)' \
+      && printf '%s\n' "$out" | grep -qE 'v10_registros[^0-9]+5([^0-9]|$)'; then
+      ok "T2 (CA2): porg-restore-check.sh ignorou snapshot mais novo de outra tag e restaurou tag porganization"
+    else
+      fail "T2 (CA2): porg-restore-check.sh saiu 0 mas não conferiu as tabelas do snapshot porganization: $out"
     fi
   fi
 fi
@@ -383,6 +521,33 @@ else
     ok "T4 (CA4): contém aviso explícito sobre não reiniciar/editar Traefik e pdv-backend"
   else
     fail "T4 (CA4): docs/deploy-vps.md precisa dizer explicitamente para não reiniciar nem editar o compose do Traefik nem o do pdv-backend"
+  fi
+
+  # (g) drop-in SSH vencendo 50-cloud-init.conf, validação com sshd -T, AUTH_JWT_PRIVATE_KEY e sem IP literal
+  if grep -qE '/etc/ssh/sshd_config\.d/[01][0-9]-[^[:space:]`]+\.conf' "$DOC_FILE" \
+    && ! grep -qE '/etc/ssh/sshd_config\.d/[5-9][0-9]-porg\.conf' "$DOC_FILE"; then
+    ok "T4 (CA4): drop-in SSH usa prefixo 0x/1x (vence 50-cloud-init.conf)"
+  else
+    fail "T4 (CA4): drop-in do SSH precisa ter prefixo começando com 0 ou 1 (ex.: /etc/ssh/sshd_config.d/00-porg.conf) para vencer 50-cloud-init.conf"
+  fi
+
+  if grep -qE 'sshd[[:space:]]+-T([^a-zA-Z]|$)' "$DOC_FILE"; then
+    ok "T4 (CA4): manda validar configuração efetiva do SSH com sshd -T"
+  else
+    fail "T4 (CA4): docs/deploy-vps.md precisa mandar validar com sshd -T"
+  fi
+
+  if grep -qw 'AUTH_JWT_PRIVATE_KEY' "$DOC_FILE" && ! grep -qw 'JWT_SECRET' "$DOC_FILE"; then
+    ok "T4 (CA4): cita AUTH_JWT_PRIVATE_KEY e não JWT_SECRET"
+  else
+    fail "T4 (CA4): docs/deploy-vps.md precisa citar AUTH_JWT_PRIVATE_KEY (e não JWT_SECRET)"
+  fi
+
+  FORBIDDEN_IP="179.198.""124.207"
+  if ! grep -qF "$FORBIDDEN_IP" "$DOC_FILE"; then
+    ok "T4 (CA4): docs/deploy-vps.md não expõe o IP literal da VPS"
+  else
+    fail "T4 (CA4): docs/deploy-vps.md não pode conter o IP literal $FORBIDDEN_IP"
   fi
 fi
 
