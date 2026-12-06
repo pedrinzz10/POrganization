@@ -101,7 +101,7 @@ O backend lê variáveis de ambiente. Localmente, o perfil `dev` as carrega do `
 | `DB_URL` | não | JDBC do **session pooler** do Supabase (porta 5432): `jdbc:postgresql://aws-0-<regiao>.pooler.supabase.com:5432/postgres?sslmode=require` |
 | `DB_USER` | não | `postgres.<ref-do-projeto>` |
 | `DB_PASSWORD` | **sim** | senha do banco do Supabase |
-| `AUTH_JWT_PRIVATE_KEY` | não | Chave privada EC P-256 em JWK JSON (uma linha), que assina os tokens de login; gere como no `.env.example` |
+| `AUTH_JWT_PRIVATE_KEY` | **sim** | Chave privada EC P-256 em JWK JSON (uma linha), que assina os tokens de login; gere como no `.env.example` |
 | `AUTH_ISSUER` | não | Endereço público da API, claim `iss` dos tokens (local: `http://localhost:8080`) |
 | `FRONTEND_ORIGIN` | não | origem liberada no CORS; padrão `http://localhost:4200`, várias separadas por vírgula |
 | `CRON_SECRET` | **sim** | segredo do header `X-Cron-Secret` que o cron externo manda para `/internal/**` (lembretes); sem ele, esses endpoints respondem 401 |
