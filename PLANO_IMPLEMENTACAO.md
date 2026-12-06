@@ -2914,7 +2914,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "render.yaml"
     ],
     "dependencias": ["B04"],
-    "status": "pendente",
+    "status": "em_andamento",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "A V33 cria app_users, refresh_tokens e email_tokens com RLS ativo; dois usuários com 'Pedro@x.com' e 'pedro@x.com' não podem coexistir; apagar o usuário apaga os tokens dele." },
       { "id": "CA2", "descricao": "O token emitido pelo JwtService tem header alg ES256 com kid, e claims sub (UUID do usuário), email, iss = AUTH_ISSUER, aud = authenticated, iat e exp = iat + 15 min; GET /api/me com ele responde 200 com o mesmo userId." },

@@ -4800,7 +4800,7 @@
       "dependencias": [
         "B04"
       ],
-      "status": "pendente",
+      "status": "em_andamento",
       "criterios_de_aceite": [
         {
           "id": "CA1",
