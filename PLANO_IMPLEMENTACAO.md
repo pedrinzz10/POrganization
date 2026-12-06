@@ -2886,7 +2886,7 @@ A API e o banco saem do Render e do Supabase para a VPS da Hostinger (KVM 1: 1 v
 | RLS sem policies continua em toda tabela | não protege mais nada fora do Supabase, mas tirar exige mexer em todas as tabelas; fica para depois da virada |
 | Backup diário `pg_dump` + `restic` para o Cloudflare R2, além do backup semanal da Hostinger | restaurar o snapshot da Hostinger volta a VPS inteira, inclusive o Lynx |
 
-Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02, V03 e V04 rodam juntas depois da V01 (cada uma no seu controller); V05 e V11 depois delas; V06 depois da V05; V12 é a virada, por último. Toda migração nova desta etapa fica na V33 (só a V01 cria tabela).
+Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02 e V03 rodam juntas depois da V01 (cada uma no seu controller); V04 depois da V02 (usa o envio de e-mail e os tokens de e-mail dela); V05 depois de V02 e V03; V11 depois de V03 e V04; V06 depois de V04 e V05; V12 é a virada, por último. Uma spec só começa quando as dependências tiveram testes verdes, revisão aprovada e PR mergeado. V01 a V06 e V11 fazem merge na branch de integração `etapa-9-vps` (elas trocam o login e derrubariam a produção atual); V07 a V10 vão direto para a `main`; a V12 leva a `etapa-9-vps` para a `main`. Toda migração nova desta etapa fica na V33 (só a V01 cria tabela).
 
 ```json
 [
@@ -3012,7 +3012,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "backend/src/main/java/com/porganization/auth/PasswordResetService.java",
       "backend/src/main/resources/templates/email/redefinir-senha.html"
     ],
-    "dependencias": ["V01"],
+    "dependencias": ["V01", "V02"],
     "status": "pendente",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "POST /api/auth/forgot responde 202 com o mesmo corpo para e-mail cadastrado e não cadastrado; só o cadastrado recebe e-mail, com link para /redefinir-senha?token=." },
@@ -3220,7 +3220,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "deploy/migrate/import-users.sql",
       "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java"
     ],
-    "dependencias": ["V01", "V03"],
+    "dependencias": ["V01", "V03", "V04"],
     "status": "pendente",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Depois do import-users.sql, um usuário do CSV com hash $2a$ do Supabase entra por POST /api/auth/login com a senha original, e o sub do token é o mesmo id de auth.users." },
