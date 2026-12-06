@@ -49,8 +49,8 @@ docker run -d --name "$API" --network "$NET" -p "$PORT:8080" \
   -e DB_URL="jdbc:postgresql://$DB:5432/postgres" \
   -e DB_USER=postgres \
   -e DB_PASSWORD="$DB_PASS" \
-  -e SUPABASE_JWKS_URI=http://localhost:9/auth/v1/.well-known/jwks.json \
-  -e SUPABASE_ISSUER=http://localhost:9/auth/v1 \
+  -e AUTH_JWT_PRIVATE_KEY="$AUTH_KEY" \
+  -e AUTH_ISSUER=http://localhost:8080 \
   -e FRONTEND_ORIGIN=https://porganization.vercel.app \
   "$IMAGE" >/dev/null
 

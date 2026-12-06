@@ -8,6 +8,7 @@ import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jwt.proc.BadJWTException;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import com.porganization.auth.JwtService;
 import java.util.List;
@@ -64,7 +65,12 @@ public class SecurityConfig {
         processor.setJWSKeySelector(new JWSVerificationKeySelector<>(
                 JWSAlgorithm.ES256, new ImmutableJWKSet<>(new JWKSet(authSigningKey.toPublicJWK()))));
         // Os claims (iss, aud, exp) são validados abaixo pelo Spring
-        processor.setJWTClaimsSetVerifier((claims, context) -> { });
+        // Só exige exp: sem ele o token nunca expiraria
+        processor.setJWTClaimsSetVerifier((claims, context) -> {
+            if (claims.getExpirationTime() == null) {
+                throw new BadJWTException("Token sem exp");
+            }
+        });
         NimbusJwtDecoder decoder = new NimbusJwtDecoder(processor);
         OAuth2TokenValidator<Jwt> audience = jwt -> jwt.getAudience() != null
                 && jwt.getAudience().contains(JwtService.AUDIENCE)

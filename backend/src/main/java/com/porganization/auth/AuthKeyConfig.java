@@ -1,8 +1,11 @@
 package com.porganization.auth;
 
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.KeyUse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,7 +20,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 public class AuthKeyConfig {
 
     @Bean
-    ECKey authSigningKey(@Value("${porganization.auth.jwt-private-key:}") String json) {
+    ECKey authSigningKey(@Value("${porganization.auth.jwt-private-key:}") String json,
+            @Value("${porganization.auth.issuer:}") String issuer) {
         if (json == null || json.isBlank()) {
             throw new IllegalStateException(
                     "Defina AUTH_JWT_PRIVATE_KEY com a chave privada EC P-256 em JWK JSON.");
@@ -38,7 +42,24 @@ public class AuthKeyConfig {
         if (!ecKey.isPrivate()) {
             throw invalida("falta a parte privada (campo d)");
         }
-        return ecKey;
+        if (ecKey.getKeyUse() != null && !KeyUse.SIGNATURE.equals(ecKey.getKeyUse())) {
+            throw invalida("o campo use deve ser sig");
+        }
+        if (ecKey.getAlgorithm() != null && !JWSAlgorithm.ES256.equals(ecKey.getAlgorithm())) {
+            throw invalida("o campo alg deve ser ES256");
+        }
+        if (issuer == null || issuer.isBlank()) {
+            throw new IllegalStateException("Defina AUTH_ISSUER com o endereço público da API.");
+        }
+        if (ecKey.getKeyID() != null && !ecKey.getKeyID().isBlank()) {
+            return ecKey;
+        }
+        // Sem kid: usa o thumbprint RFC 7638 da chave
+        try {
+            return new ECKey.Builder(ecKey).keyID(ecKey.computeThumbprint().toString()).build();
+        } catch (JOSEException e) {
+            throw invalida("não foi possível calcular o kid");
+        }
     }
 
     @Bean
