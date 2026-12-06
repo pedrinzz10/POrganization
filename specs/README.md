@@ -65,3 +65,4 @@ O POrganization é construído em **specs**: entregas pequenas e verificáveis, 
 | 3 Estudos | E01 a E11 | Matérias com tags e prioridade, timer, revisões agendadas pelo FSRS |
 | 4 Finanças | F01 a F16 | Contas, cartão com parcelas e faturas, fixos, orçamentos, metas e dashboard |
 | 5 Integrações | I01 a I08 | Lembretes por push e e-mail, resumo diário e Google Calendar |
+| 9 Migração para a VPS | V01 a V12 | Login próprio na API, API e banco na VPS da Hostinger, deploy automático e backup diário |

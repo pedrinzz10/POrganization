@@ -2871,6 +2871,405 @@ Uma tela que junta os números de tarefas, estudos e finanças. Os dados já exi
 ]
 ```
 
+### Etapa 9: Migração para a VPS (login próprio, API e banco na Hostinger)
+
+A API e o banco saem do Render e do Supabase para a VPS da Hostinger (KVM 1: 1 vCPU, 4 GB, compartilhada com o Lynx PDV, que já usa o Traefik dela). O login sai do Supabase Auth e passa a ser da própria API. O frontend continua na Vercel. A pesquisa que embasa as decisões está no relatório do Gemini (dez/2026); as decisões estão abaixo.
+
+| Decisão | Por quê |
+|---|---|
+| Login na própria API: `/api/auth/*`, senha com bcrypt, access token JWT ES256 de 15 min assinado pela API, refresh token opaco de 30 dias com rotação | sem container nem dependência do Supabase; o hash `$2a$` do Supabase é lido pelo `BCryptPasswordEncoder`, então os usuários migram com o mesmo UUID e a mesma senha |
+| Refresh token no `localStorage`, não em cookie | o frontend (`*.vercel.app`) e a API (`lynxpdv.cloud`) são sites diferentes; cookie de terceiro é bloqueado pelos navegadores. É o mesmo lugar onde o `supabase-js` guarda a sessão hoje; a rotação com detecção de reuso limita o estrago de um token roubado |
+| Endereço `https://porg-api.lynxpdv.cloud`, roteado pelo Traefik que já existe na VPS, só para `PathPrefix(/api)` | registro DNS sem custo; nada novo nas portas 80/443; `/internal/**` e `/actuator/**` ficam inacessíveis de fora |
+| Compose próprio (`porg-api` + `porg-postgres` 17), sem `ports:` publicadas, com limites de memória (768 MB, 512 MB) | isola do Lynx PDV, que continua intocado |
+| Jobs com `@Scheduled` dentro da API | na VPS a API não hiberna; o cron externo e o `CRON_SECRET` saem na virada |
+| Banco novo criado pelo Flyway e só os dados copiados do Supabase (`--data-only`) | nada do Supabase (schemas `auth`, `storage`, `rls_auto_enable`) vem junto; o baseline na versão 0 deixa de ser necessário |
+| RLS sem policies continua em toda tabela | não protege mais nada fora do Supabase, mas tirar exige mexer em todas as tabelas; fica para depois da virada |
+| Backup diário `pg_dump` + `restic` para o Cloudflare R2, além do backup semanal da Hostinger | restaurar o snapshot da Hostinger volta a VPS inteira, inclusive o Lynx |
+
+Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02, V03 e V04 rodam juntas depois da V01 (cada uma no seu controller); V05 e V11 depois delas; V06 depois da V05; V12 é a virada, por último. Toda migração nova desta etapa fica na V33 (só a V01 cria tabela).
+
+```json
+[
+  {
+    "id": "V01",
+    "etapa": "9-vps",
+    "titulo": "Tabelas de login e JWT emitido pela própria API",
+    "acao": "Criar a migração V33__auth.sql com app_users (id uuid, email único sem diferenciar maiúsculas, password_hash, email_confirmed_at, created_at, updated_at), refresh_tokens (id, user_id, family_id, token_hash único, expires_at, revoked_at, replaced_by, created_at) e email_tokens (id, user_id, purpose CONFIRM_EMAIL ou RESET_PASSWORD, token_hash único, expires_at, used_at, created_at), todas com RLS. Criar o JwtService (Nimbus, ES256) que assina o access token de 15 min com iss=AUTH_ISSUER, aud=authenticated, sub=id do usuário, email e kid, com a chave privada EC P-256 em JWK JSON na variável AUTH_JWT_PRIVATE_KEY; trocar o JwtDecoder do JWKS do Supabase por um decoder com a chave pública local, validando assinatura, alg ES256, iss, aud e exp; criar o bean BCryptPasswordEncoder; liberar /api/auth/** sem token no SecurityConfig. Tirar SUPABASE_JWKS_URI e SUPABASE_ISSUER de application.yml, .env.example e render.yaml, e fazer TestJwks/IntegrationTest usarem a mesma chave configurada.",
+    "story": "Como Pedro, quero que a própria API emita e valide os tokens de login para não depender do Supabase Auth.",
+    "arquivos": [
+      "backend/src/main/resources/db/migration/V33__auth.sql",
+      "backend/src/main/java/com/porganization/auth/AppUser.java",
+      "backend/src/main/java/com/porganization/auth/AppUserRepository.java",
+      "backend/src/main/java/com/porganization/auth/RefreshToken.java",
+      "backend/src/main/java/com/porganization/auth/RefreshTokenRepository.java",
+      "backend/src/main/java/com/porganization/auth/EmailToken.java",
+      "backend/src/main/java/com/porganization/auth/EmailTokenRepository.java",
+      "backend/src/main/java/com/porganization/auth/JwtService.java",
+      "backend/src/main/java/com/porganization/auth/AuthKeyConfig.java",
+      "backend/src/main/java/com/porganization/security/SecurityConfig.java",
+      "backend/src/main/resources/application.yml",
+      "backend/src/test/java/com/porganization/support/TestJwks.java",
+      "backend/src/test/java/com/porganization/support/IntegrationTest.java",
+      ".env.example",
+      "render.yaml"
+    ],
+    "dependencias": ["B04"],
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "A V33 cria app_users, refresh_tokens e email_tokens com RLS ativo; dois usuários com 'Pedro@x.com' e 'pedro@x.com' não podem coexistir; apagar o usuário apaga os tokens dele." },
+      { "id": "CA2", "descricao": "O token emitido pelo JwtService tem header alg ES256 com kid, e claims sub (UUID do usuário), email, iss = AUTH_ISSUER, aud = authenticated, iat e exp = iat + 15 min; GET /api/me com ele responde 200 com o mesmo userId." },
+      { "id": "CA3", "descricao": "GET /api/me responde 401 para token assinado por outra chave, com iss diferente, com aud diferente, expirado, com alg HS256 ou com alg none." },
+      { "id": "CA4", "descricao": "Sem AUTH_JWT_PRIVATE_KEY, ou com uma chave que não é EC P-256 privada, a aplicação não sobe e a mensagem de erro diz qual variável corrigir sem imprimir o valor dela." },
+      { "id": "CA5", "descricao": "POST /api/auth/qualquer-coisa não exige token (não responde 401 por falta dele); /api/me sem token continua 401; nenhum arquivo do backend referencia SUPABASE_JWKS_URI ou SUPABASE_ISSUER." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSchemaIT.java", "cenario": "Dado o banco migrado, quando insere 'Pedro@x.com' e depois 'pedro@x.com', então o segundo falha por unicidade; apagar o usuário remove refresh_tokens e email_tokens dele; RowLevelSecurityTest continua verde com as tabelas novas." },
+      { "id": "T2", "criterio": "CA2", "tipo": "unitario", "arquivo": "backend/src/test/java/com/porganization/auth/JwtServiceTest.java", "cenario": "Dado um relógio fixo e uma chave EC de teste, quando emite o token do usuário U, então o header tem ES256 e kid, e as claims têm sub U, email, iss, aud authenticated e exp 15 min depois do iat." },
+      { "id": "T3", "criterio": "CA2", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/security/MeControllerTest.java", "cenario": "Dado um token emitido pelo JwtService da aplicação, quando chama GET /api/me, então responde 200 com o userId do sub." },
+      { "id": "T4", "criterio": "CA3", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/security/SecurityConfigTest.java", "cenario": "Para cada token inválido (outra chave, iss errado, aud errado, expirado, HS256, none), GET /api/me responde 401." },
+      { "id": "T5", "criterio": "CA4", "tipo": "unitario", "arquivo": "backend/src/test/java/com/porganization/auth/AuthKeyConfigTest.java", "cenario": "Com ApplicationContextRunner: sem a variável, o contexto falha citando AUTH_JWT_PRIVATE_KEY; com uma chave RSA ou só a parte pública, falha; a mensagem não contém o JSON da chave." },
+      { "id": "T6", "criterio": "CA5", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/security/SecurityConfigTest.java", "cenario": "POST /api/auth/inexistente sem token responde 404 (não 401); GET /api/me sem token responde 401; uma busca por SUPABASE_ em backend/src/main não encontra nada." }
+    ]
+  },
+  {
+    "id": "V02",
+    "etapa": "9-vps",
+    "titulo": "Cadastro e confirmação de e-mail",
+    "acao": "Criar AuthSignupController com POST /api/auth/signup {email, password}, POST /api/auth/confirm {token} e POST /api/auth/resend-confirmation {email}. O cadastro valida o e-mail e a senha (mínimo 8 caracteres, com letra e número), grava o hash bcrypt, cria um email_token CONFIRM_EMAIL (32 bytes aleatórios em base64url, só o SHA-256 no banco, validade de 24 h) e envia o e-mail (template Thymeleaf) com o link ${APP_URL}/confirmar-email?token=.... Para não revelar quem tem conta, o cadastro e o reenvio respondem sempre 202 com o mesmo corpo; se o e-mail já existe, a pessoa recebe um e-mail avisando que já tem conta. Com porganization.auth.require-email-confirmation=false (perfil dev, sem SMTP), a conta já nasce confirmada.",
+    "story": "Como Pedro, quero criar a conta e confirmar o e-mail pela própria API, sem o Supabase.",
+    "arquivos": [
+      "backend/src/main/java/com/porganization/auth/AuthSignupController.java",
+      "backend/src/main/java/com/porganization/auth/SignupService.java",
+      "backend/src/main/java/com/porganization/auth/EmailTokenService.java",
+      "backend/src/main/java/com/porganization/auth/AuthMailer.java",
+      "backend/src/main/resources/templates/email/confirmar-email.html",
+      "backend/src/main/resources/templates/email/conta-existente.html",
+      "backend/src/main/resources/application.yml",
+      "backend/src/main/resources/application-dev.yml"
+    ],
+    "dependencias": ["V01"],
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "POST /api/auth/signup com e-mail novo e senha válida responde 202, cria o usuário com email_confirmed_at nulo e senha em bcrypt (nunca em texto), e envia um e-mail com link para /confirmar-email?token=." },
+      { "id": "CA2", "descricao": "Com e-mail já cadastrado, a resposta é idêntica (202, mesmo corpo), nenhum usuário novo é criado e o e-mail enviado avisa que a conta já existe." },
+      { "id": "CA3", "descricao": "E-mail inválido ou senha fraca (menos de 8 caracteres, sem letra ou sem número) responde 400 ProblemDetail em português indicando o campo." },
+      { "id": "CA4", "descricao": "POST /api/auth/confirm com o token do link responde 204 e preenche email_confirmed_at; o mesmo token de novo, um token expirado ou inventado responde 400 'Link inválido ou expirado.'." },
+      { "id": "CA5", "descricao": "O banco guarda só o SHA-256 do token de confirmação; o token em claro não aparece no banco nem nos logs." },
+      { "id": "CA6", "descricao": "Com require-email-confirmation=false, o cadastro cria o usuário já confirmado e não envia e-mail." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSignupControllerIT.java", "cenario": "Com GreenMail: signup de novo@x.com com 'senha1234' → 202; app_users tem a linha com hash começando em $2 e email_confirmed_at nulo; o GreenMail recebeu 1 e-mail com link contendo /confirmar-email?token=." },
+      { "id": "T2", "criterio": "CA2", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSignupControllerIT.java", "cenario": "Dado pedro@x.com cadastrado, signup de PEDRO@x.com → 202 com corpo igual ao de um cadastro novo; continua 1 usuário; o e-mail recebido fala que a conta já existe e não tem link de confirmação." },
+      { "id": "T3", "criterio": "CA3", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSignupControllerIT.java", "cenario": "Senhas 'abc12', 'abcdefgh', '12345678' e e-mail 'nao-e-email' → 400 com o campo no ProblemDetail." },
+      { "id": "T4", "criterio": "CA4", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSignupControllerIT.java", "cenario": "Token do e-mail → 204 e usuário confirmado; o mesmo token de novo → 400; token com relógio 25 h depois → 400; 'inventado' → 400." },
+      { "id": "T5", "criterio": "CA5", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSignupControllerIT.java", "cenario": "Com OutputCaptureExtension: o token do link não aparece no log; email_tokens.token_hash é o SHA-256 dele e nenhuma coluna contém o token em claro." },
+      { "id": "T6", "criterio": "CA6", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSignupNoConfirmationIT.java", "cenario": "Com a propriedade false: signup → 202, usuário com email_confirmed_at preenchido, GreenMail sem mensagens." }
+    ]
+  },
+  {
+    "id": "V03",
+    "etapa": "9-vps",
+    "titulo": "Login, renovação e logout",
+    "acao": "Criar AuthSessionController com POST /api/auth/login {email, password} → 200 {accessToken, expiresIn: 900, refreshToken, user {id, email}}, POST /api/auth/refresh {refreshToken} → novo par e POST /api/auth/logout {refreshToken} → 204. O refresh token é opaco (32 bytes aleatórios), vale 30 dias e só o SHA-256 fica no banco; cada renovação revoga o token usado (replaced_by) e emite outro da mesma família; reusar um token já revogado revoga a família inteira. Credencial errada e e-mail inexistente dão a mesma resposta 401 code invalid_credentials (com bcrypt contra um hash fictício para o tempo não denunciar); e-mail não confirmado dá 403 code email_not_confirmed. Limitar tentativas em memória: 5 falhas por e-mail ou 20 por IP em 15 min → 429 code too_many_attempts com Retry-After.",
+    "story": "Como Pedro, quero entrar, continuar logado e sair usando a própria API.",
+    "arquivos": [
+      "backend/src/main/java/com/porganization/auth/AuthSessionController.java",
+      "backend/src/main/java/com/porganization/auth/SessionService.java",
+      "backend/src/main/java/com/porganization/auth/RefreshTokenService.java",
+      "backend/src/main/java/com/porganization/auth/LoginAttemptLimiter.java",
+      "backend/src/main/java/com/porganization/common/GlobalExceptionHandler.java"
+    ],
+    "dependencias": ["V01"],
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "Login com e-mail (sem diferenciar maiúsculas) e senha corretos de usuário confirmado responde 200 com accessToken aceito por GET /api/me, expiresIn 900, refreshToken e user {id, email}." },
+      { "id": "CA2", "descricao": "Senha errada e e-mail inexistente respondem o mesmo 401 code invalid_credentials; usuário não confirmado com senha certa responde 403 code email_not_confirmed." },
+      { "id": "CA3", "descricao": "POST /api/auth/refresh com refresh token válido devolve um par novo e revoga o usado; refresh expirado ou inventado responde 401." },
+      { "id": "CA4", "descricao": "Reusar um refresh token já trocado responde 401 e revoga a família inteira: o token mais novo daquela família também deixa de funcionar; outras sessões do mesmo usuário continuam." },
+      { "id": "CA5", "descricao": "POST /api/auth/logout responde 204 e o refresh token daquela sessão (e os da família) deixam de renovar." },
+      { "id": "CA6", "descricao": "A 6ª falha seguida para o mesmo e-mail em 15 min responde 429 code too_many_attempts com Retry-After, mesmo com a senha certa; passados 15 min, volta a aceitar." },
+      { "id": "CA7", "descricao": "A senha e os tokens não aparecem em nenhum log, nem em erro de validação." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSessionControllerIT.java", "cenario": "Dado pedro@x.com confirmado com 'senha1234', login com 'Pedro@X.com' → 200; GET /api/me com o accessToken → 200 com o id dele." },
+      { "id": "T2", "criterio": "CA2", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSessionControllerIT.java", "cenario": "Senha errada e ninguem@x.com → 401 com o mesmo corpo; usuário sem confirmação → 403 email_not_confirmed." },
+      { "id": "T3", "criterio": "CA3", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSessionControllerIT.java", "cenario": "refresh(R1) → R2; refresh com token de 31 dias atrás (relógio de teste) → 401; 'inventado' → 401." },
+      { "id": "T4", "criterio": "CA4", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSessionControllerIT.java", "cenario": "Duas sessões A e B; em A, refresh(R1) → R2, depois refresh(R1) de novo → 401; refresh(R2) → 401; refresh do token da sessão B → 200." },
+      { "id": "T5", "criterio": "CA5", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSessionControllerIT.java", "cenario": "logout(R1) → 204; refresh(R1) → 401." },
+      { "id": "T6", "criterio": "CA6", "tipo": "unitario", "arquivo": "backend/src/test/java/com/porganization/auth/LoginAttemptLimiterTest.java", "cenario": "Com relógio controlado: 5 falhas para o e-mail → a 6ª tentativa é bloqueada com retryAfter > 0; 21 tentativas de e-mails diferentes do mesmo IP → bloqueado; avançando 15 min, libera." },
+      { "id": "T7", "criterio": "CA6", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSessionControllerIT.java", "cenario": "5 logins com senha errada e o 6º com a certa → 429 too_many_attempts com header Retry-After." },
+      { "id": "T8", "criterio": "CA7", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/AuthSessionControllerIT.java", "cenario": "Com OutputCaptureExtension, após login, login errado, refresh e logout, a saída não contém 'senha1234' nem nenhum dos tokens emitidos." }
+    ]
+  },
+  {
+    "id": "V04",
+    "etapa": "9-vps",
+    "titulo": "Esqueci a senha",
+    "acao": "Criar PasswordResetController com POST /api/auth/forgot {email} e POST /api/auth/reset {token, password}. O forgot responde sempre 202; se o usuário existe, invalida os pedidos anteriores, cria um email_token RESET_PASSWORD de 1 h e envia o link ${APP_URL}/redefinir-senha?token=...; no máximo 3 e-mails por endereço por hora (acima disso ainda responde 202, sem enviar). O reset valida a senha com a mesma regra do cadastro, grava o novo hash, marca o token como usado, confirma o e-mail se ainda não estava e revoga todos os refresh tokens do usuário.",
+    "story": "Como Pedro, quero redefinir a senha pelo e-mail se eu esquecer.",
+    "arquivos": [
+      "backend/src/main/java/com/porganization/auth/PasswordResetController.java",
+      "backend/src/main/java/com/porganization/auth/PasswordResetService.java",
+      "backend/src/main/resources/templates/email/redefinir-senha.html"
+    ],
+    "dependencias": ["V01"],
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "POST /api/auth/forgot responde 202 com o mesmo corpo para e-mail cadastrado e não cadastrado; só o cadastrado recebe e-mail, com link para /redefinir-senha?token=." },
+      { "id": "CA2", "descricao": "POST /api/auth/reset com token válido e senha forte responde 204; o login com a senha nova funciona e com a antiga dá 401." },
+      { "id": "CA3", "descricao": "Depois do reset, os refresh tokens anteriores do usuário deixam de renovar e o e-mail fica confirmado." },
+      { "id": "CA4", "descricao": "Token usado, expirado (mais de 1 h), inventado ou de um pedido anterior ao último responde 400 'Link inválido ou expirado.'; senha fraca responde 400 indicando o campo." },
+      { "id": "CA5", "descricao": "O 4º pedido de forgot para o mesmo e-mail na mesma hora responde 202 mas não envia e-mail." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/PasswordResetControllerIT.java", "cenario": "Com GreenMail: forgot de pedro@x.com e de ninguem@x.com → ambos 202 com corpo igual; 1 e-mail só, para pedro, com /redefinir-senha?token=." },
+      { "id": "T2", "criterio": "CA2", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/PasswordResetControllerIT.java", "cenario": "reset com o token do e-mail e 'novaSenha99' → 204; login com 'novaSenha99' → 200; com 'senha1234' → 401." },
+      { "id": "T3", "criterio": "CA3", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/PasswordResetControllerIT.java", "cenario": "Dado um refresh token emitido antes, depois do reset refresh → 401; usuário que não estava confirmado fica com email_confirmed_at preenchido." },
+      { "id": "T4", "criterio": "CA4", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/PasswordResetControllerIT.java", "cenario": "Token já usado, token com relógio 61 min depois, 'inventado' e o token do 1º de dois pedidos → 400; senha 'curta1' → 400 com o campo." },
+      { "id": "T5", "criterio": "CA5", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/PasswordResetControllerIT.java", "cenario": "4 forgots seguidos para pedro@x.com → todos 202; o GreenMail tem 3 e-mails." }
+    ]
+  },
+  {
+    "id": "V05",
+    "etapa": "9-vps",
+    "titulo": "Frontend sem supabase-js: sessão pela API",
+    "acao": "Reescrever o AuthService sobre o HttpClient chamando /api/auth/login, /signup, /refresh e /logout, guardando {accessToken, expiresAt, refreshToken, user} em localStorage['porg-session']. O freshAccessToken renova quando faltam menos de 60 s para expirar, com uma única renovação em andamento compartilhada entre requisições simultâneas; falha na renovação encerra a sessão. O authInterceptor não põe token nem trata 401 nas rotas /api/auth/* (marcadas com HttpContextToken). Traduzir os códigos de erro da API (invalid_credentials, email_not_confirmed, too_many_attempts e validação) para as mensagens em português. Remover @supabase/supabase-js, supabase.client.ts e supabaseUrl/supabaseKey dos environments, e fazer e2e/support/session.ts plantar a sessão nova.",
+    "story": "Como Pedro, quero que o app entre e continue logado usando a nossa API, sem o Supabase.",
+    "arquivos": [
+      "frontend/src/app/core/auth/auth.service.ts",
+      "frontend/src/app/core/auth/auth.interceptor.ts",
+      "frontend/src/app/core/auth/auth-api.ts",
+      "frontend/src/app/core/auth/supabase.client.ts",
+      "frontend/src/environments/environment.ts",
+      "frontend/src/environments/environment.development.ts",
+      "frontend/src/app/features/auth/signup/signup.component.ts",
+      "frontend/e2e/support/session.ts",
+      "frontend/package.json"
+    ],
+    "dependencias": ["V02", "V03"],
+    "conceito_angular": "HttpContextToken: um valor que viaja junto com a requisição e que o interceptor lê, aqui usado para marcar as chamadas de login que não devem receber o Bearer nem derrubar a sessão num 401.",
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "signIn chama POST /api/auth/login, salva a sessão em localStorage['porg-session'] e isAuthenticated() vira true; ao recarregar o app, a sessão salva é lida antes do guard decidir." },
+      { "id": "CA2", "descricao": "Com o token a menos de 60 s de expirar, uma requisição à API renova antes e usa o token novo; três requisições simultâneas geram uma única chamada a /api/auth/refresh." },
+      { "id": "CA3", "descricao": "Se a renovação falha (401), a sessão é apagada e o app vai para /login." },
+      { "id": "CA4", "descricao": "Chamadas a /api/auth/* não recebem Authorization e um 401 delas não chama signOut; as demais chamadas à API recebem o Bearer como antes." },
+      { "id": "CA5", "descricao": "invalid_credentials, email_not_confirmed e too_many_attempts aparecem para o usuário com as mensagens em português de hoje." },
+      { "id": "CA6", "descricao": "signOut chama POST /api/auth/logout com o refresh token, apaga a sessão e vai para /login mesmo se a API estiver fora." },
+      { "id": "CA7", "descricao": "O package.json não tem @supabase/supabase-js e nenhum arquivo em frontend/src referencia supabase; npm test e os e2e passam com a sessão plantada nova." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "Com HttpTestingController: signIn responde 200 → localStorage tem porg-session e isAuthenticated() é true; um AuthService novo com a sessão já salva resolve ready com o usuário." },
+      { "id": "T2", "criterio": "CA2", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.interceptor.spec.ts", "cenario": "Com vi.useFakeTimers e sessão expirando em 30 s: três GETs simultâneos → 1 POST /api/auth/refresh; respondido, os três saem com o token novo." },
+      { "id": "T3", "criterio": "CA3", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "refresh responde 401 → porg-session removido, isAuthenticated() false e navegação para /login." },
+      { "id": "T4", "criterio": "CA4", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.interceptor.spec.ts", "cenario": "POST /api/auth/login sai sem Authorization e o 401 dele não chama signOut; GET /api/me sai com Bearer." },
+      { "id": "T5", "criterio": "CA5", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "Respostas com code invalid_credentials, email_not_confirmed e too_many_attempts → signIn rejeita com 'E-mail ou senha incorretos.', 'Confirme seu e-mail...' e 'Muitas tentativas...'." },
+      { "id": "T6", "criterio": "CA6", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "signOut com a API respondendo erro de rede → sessão apagada e navegação para /login; com a API ok → POST /api/auth/logout levou o refreshToken." },
+      { "id": "T7", "criterio": "CA7", "tipo": "e2e", "arquivo": "frontend/e2e/navigation.spec.ts", "cenario": "Com entrarComSessaoFalsa plantando porg-session, o app abre em /hoje logado; uma busca por 'supabase' em frontend/src e frontend/package.json não encontra nada." }
+    ]
+  },
+  {
+    "id": "V06",
+    "etapa": "9-vps",
+    "titulo": "Telas de confirmar e-mail, esqueci a senha e redefinir senha",
+    "acao": "Criar as rotas públicas /confirmar-email (lê ?token=, chama POST /api/auth/confirm e mostra sucesso com botão para entrar, ou erro com opção de reenviar o e-mail), /esqueci-senha (formulário de e-mail → POST /api/auth/forgot e sempre a mesma mensagem de 'se houver conta, enviamos um link') e /redefinir-senha (lê ?token=, pede a senha nova duas vezes com a mesma regra do cadastro e chama POST /api/auth/reset; no sucesso vai para /login com aviso). Na tela de login, link 'Esqueci minha senha'; na de cadastro, depois de enviar, a mensagem de confirmar o e-mail com botão de reenviar.",
+    "story": "Como Pedro, quero confirmar meu e-mail e recuperar a senha pelas telas do app.",
+    "arquivos": [
+      "frontend/src/app/features/auth/confirm-email/confirm-email.component.ts",
+      "frontend/src/app/features/auth/forgot-password/forgot-password.component.ts",
+      "frontend/src/app/features/auth/reset-password/reset-password.component.ts",
+      "frontend/src/app/features/auth/login/login.component.html",
+      "frontend/src/app/features/auth/signup/signup.component.ts",
+      "frontend/src/app/core/auth/auth.service.ts",
+      "frontend/src/app/app.routes.ts"
+    ],
+    "dependencias": ["V04", "V05"],
+    "conceito_angular": "withComponentInputBinding: o parâmetro ?token= da URL chega direto num input() do componente, sem injetar ActivatedRoute.",
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "/confirmar-email?token=X chama POST /api/auth/confirm com X; 204 mostra 'E-mail confirmado' com botão para /login; 400 mostra 'Link inválido ou expirado' e um campo para reenviar a confirmação." },
+      { "id": "CA2", "descricao": "/esqueci-senha envia o e-mail para POST /api/auth/forgot e mostra sempre 'Se houver uma conta com este e-mail, enviamos um link.'" },
+      { "id": "CA3", "descricao": "/redefinir-senha?token=X só habilita o botão com as duas senhas iguais e fortes; 204 leva a /login com aviso 'Senha alterada'; 400 mostra o erro e link para pedir outro e-mail." },
+      { "id": "CA4", "descricao": "As três rotas abrem sem estar logado; a tela de login tem o link 'Esqueci minha senha' para /esqueci-senha." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "componente", "arquivo": "frontend/src/app/features/auth/confirm-email/confirm-email.component.spec.ts", "cenario": "Com token 'abc': POST /api/auth/confirm {token:'abc'}; 204 → texto 'E-mail confirmado'; 400 → 'Link inválido ou expirado' e botão de reenviar." },
+      { "id": "T2", "criterio": "CA2", "tipo": "componente", "arquivo": "frontend/src/app/features/auth/forgot-password/forgot-password.component.spec.ts", "cenario": "Envia pedro@x.com → POST /api/auth/forgot e a mensagem genérica aparece." },
+      { "id": "T3", "criterio": "CA3", "tipo": "componente", "arquivo": "frontend/src/app/features/auth/reset-password/reset-password.component.spec.ts", "cenario": "Senhas diferentes ou 'curta1' → botão desabilitado; iguais e fortes → POST /api/auth/reset; 204 → navega para /login; 400 → mensagem de erro." },
+      { "id": "T4", "criterio": "CA4", "tipo": "e2e", "arquivo": "frontend/e2e/auth.spec.ts", "cenario": "Sem sessão, /login tem o link 'Esqueci minha senha' que abre /esqueci-senha; /confirmar-email e /redefinir-senha abrem sem redirecionar para /login." }
+    ]
+  },
+  {
+    "id": "V07",
+    "etapa": "9-vps",
+    "titulo": "Jobs agendados dentro da API",
+    "acao": "Criar o InternalJobsScheduler, ligado só com porganization.jobs.internal-dispatch=true (falso por padrão, verdadeiro no compose da VPS): a cada 5 min com fixedDelay roda lembretes, resumos diários, aviso dos agendados e lembretes das tarefas; a cada 10 min com fixedDelay roda a sincronização e a importação do Google; cada job num try/catch próprio, com log do erro, para a falha de um não impedir os outros. O RecurringJob continua às 03:10. Configurar spring.task.scheduling.pool.size=2. O InternalCronController continua enquanto a produção estiver no Render e sai na V12.",
+    "story": "Como Pedro, quero que lembretes, resumos e sincronização rodem sozinhos na VPS, sem depender de cron externo.",
+    "arquivos": [
+      "backend/src/main/java/com/porganization/notifications/InternalJobsScheduler.java",
+      "backend/src/main/resources/application.yml"
+    ],
+    "dependencias": ["I05", "I08", "T05"],
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "Com a propriedade verdadeira, o scheduler existe e dispara lembretes, resumos, aviso dos agendados e lembretes de tarefas num ciclo, e Google sync e import em outro; com ela falsa ou ausente, o bean não existe." },
+      { "id": "CA2", "descricao": "Se um job lança exceção, os seguintes do mesmo ciclo rodam e o erro vai para o log com o nome do job." },
+      { "id": "CA3", "descricao": "Os ciclos usam fixedDelay de 5 e 10 min (nunca fixedRate), configuráveis por propriedade." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "unitario", "arquivo": "backend/src/test/java/com/porganization/notifications/InternalJobsSchedulerTest.java", "cenario": "Com ApplicationContextRunner: com internal-dispatch=true o bean existe; com false ou sem a propriedade, não; chamar o ciclo curto chama os 4 jobs e o longo chama sync e import (mocks)." },
+      { "id": "T2", "criterio": "CA2", "tipo": "unitario", "arquivo": "backend/src/test/java/com/porganization/notifications/InternalJobsSchedulerTest.java", "cenario": "ReminderDispatcher lança RuntimeException → os outros 3 ainda são chamados e o log (OutputCaptureExtension) cita 'lembretes'." },
+      { "id": "T3", "criterio": "CA3", "tipo": "unitario", "arquivo": "backend/src/test/java/com/porganization/notifications/InternalJobsSchedulerTest.java", "cenario": "Por reflexão, os dois métodos têm @Scheduled com fixedDelayString apontando para propriedades com padrão PT5M e PT10M e sem fixedRate." }
+    ]
+  },
+  {
+    "id": "V08",
+    "etapa": "9-vps",
+    "titulo": "Perfil de produção para a VPS e banco sem o Supabase",
+    "acao": "Tirar baseline-on-migrate e baseline-version 0 do Flyway (só existiam pelo schema public do Supabase; no Supabase atual o histórico já existe, então nada muda lá) e trocar o FlywaySupabaseBaselineIT por um teste que aplica V1 até a última versão num Postgres 17 vazio. Ajustar application-prod.yml para o banco local na rede do Docker (sem sslmode, pool 5) e o Dockerfile para MaxRAMPercentage=65 (container de 768 MB), mantendo SerialGC e TieredStopAtLevel=1 por ser 1 vCPU. Atualizar os comentários que falam do Render e do Supabase nesses arquivos.",
+    "story": "Como Pedro, quero a API pronta para rodar com o Postgres da VPS sem gambiarras do Supabase.",
+    "arquivos": [
+      "backend/src/main/resources/application.yml",
+      "backend/src/main/resources/application-prod.yml",
+      "backend/Dockerfile",
+      "backend/src/test/java/com/porganization/FlywaySupabaseBaselineIT.java",
+      "backend/src/test/java/com/porganization/FlywayCleanDatabaseIT.java"
+    ],
+    "dependencias": ["B11"],
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "Num Postgres 17 vazio, a API sobe e o flyway_schema_history tem todas as versões de V1 à última, sem linha de baseline, e o Hibernate valida o esquema." },
+      { "id": "CA2", "descricao": "application.yml não tem mais baseline-on-migrate nem baseline-version." },
+      { "id": "CA3", "descricao": "A imagem Docker sobe com MaxRAMPercentage=65, UseSerialGC e TieredStopAtLevel=1 e o smoke-docker continua passando." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/FlywayCleanDatabaseIT.java", "cenario": "Dado o Testcontainers Postgres 17 vazio, quando o contexto sobe, então flyway_schema_history tem uma linha por arquivo V*.sql, nenhuma com type BASELINE, e o contexto carregou (ddl-auto=validate)." },
+      { "id": "T2", "criterio": "CA2", "tipo": "unitario", "arquivo": "backend/src/test/java/com/porganization/FlywayCleanDatabaseIT.java", "cenario": "Lendo application.yml do classpath, as chaves spring.flyway.baseline-on-migrate e spring.flyway.baseline-version não existem." },
+      { "id": "T3", "criterio": "CA3", "tipo": "integracao", "arquivo": "scripts/smoke-docker.sh", "cenario": "Dado a imagem construída, quando o smoke roda, então /api/health responde UP e o comando java do container contém MaxRAMPercentage=65, UseSerialGC e TieredStopAtLevel=1." }
+    ]
+  },
+  {
+    "id": "V09",
+    "etapa": "9-vps",
+    "titulo": "Docker Compose da VPS e deploy pelo GitHub Actions",
+    "acao": "Criar deploy/docker-compose.yml com porg-postgres (postgres:17 com tag exata, sem ports, volume nomeado, healthcheck, mem_limit 512m e parâmetros de memória pequenos) e porg-api (imagem ghcr.io/<dono>/porganization-api:${IMAGE_TAG}, sem ports, mem_limit 768m, cpus 0.75, healthcheck em /api/health, porganization.jobs.internal-dispatch=true), na rede interna porg_internal; só a API entra também na rede externa do Traefik (${TRAEFIK_NETWORK}), com labels traefik.enable, traefik.docker.network, router Host(`porg-api.lynxpdv.cloud`) && PathPrefix(`/api`), entrypoint websecure e certresolver ${TRAEFIK_CERTRESOLVER}; logs json-file com rotação. Criar deploy/.env.example com todas as variáveis sem valores sensíveis. No backend.yml, um job deploy só em push na main com mudança no backend e só se vars.VPS_DEPLOY_ENABLED == 'true': build e push no GHCR com tags sha-<commit> e latest, e via SSH (usuário deploy) docker compose pull/up da API, espera o healthcheck ficar healthy e, se não ficar em 90 s, volta para a tag de .current_tag e falha.",
+    "story": "Como Pedro, quero que cada merge na main atualize a API na VPS sozinho e volte atrás se a versão nova não subir.",
+    "arquivos": [
+      "deploy/docker-compose.yml",
+      "deploy/.env.example",
+      "deploy/deploy.sh",
+      ".github/workflows/backend.yml",
+      "scripts/test-deploy-compose.sh",
+      "scripts/check-secrets.sh"
+    ],
+    "dependencias": ["B11"],
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "`docker compose -f deploy/docker-compose.yml config` valida com o .env.example; nenhum serviço publica ports; o Postgres não está na rede do Traefik; as duas imagens têm tag explícita (sem latest no Postgres)." },
+      { "id": "CA2", "descricao": "A API tem as labels do Traefik com traefik.docker.network, Host porg-api.lynxpdv.cloud e PathPrefix /api, entrypoint websecure e certresolver por variável; mem_limit e healthcheck nos dois serviços." },
+      { "id": "CA3", "descricao": "deploy/deploy.sh sobe a tag nova, espera healthy e grava .current_tag; se o healthcheck não passa em 90 s, sobe de volta a tag anterior e sai com erro." },
+      { "id": "CA4", "descricao": "O job deploy só roda em push na main, com mudança no backend, depois dos jobs de teste e com VPS_DEPLOY_ENABLED; usa só secrets (VPS_HOST, VPS_USER, VPS_SSH_KEY) e o GITHUB_TOKEN para o GHCR." },
+      { "id": "CA5", "descricao": "deploy/.env.example não tem valor em nenhuma variável sensível e o check-secrets passa." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "integracao", "arquivo": "scripts/test-deploy-compose.sh", "cenario": "Com o .env.example copiado e valores fictícios, `docker compose config --format json` sai 0; o JSON não tem ports em nenhum serviço; porg-postgres só está em porg_internal; a imagem do Postgres não termina em :latest." },
+      { "id": "T2", "criterio": "CA2", "tipo": "integracao", "arquivo": "scripts/test-deploy-compose.sh", "cenario": "Nas labels da API existem traefik.docker.network, a regra com Host(`porg-api.lynxpdv.cloud`) && PathPrefix(`/api`), entrypoints=websecure e certresolver; os dois serviços têm mem_limit e healthcheck." },
+      { "id": "T3", "criterio": "CA3", "tipo": "integracao", "arquivo": "scripts/test-deploy-compose.sh", "cenario": "Com um docker falso no PATH: tag nova healthy → .current_tag atualizado e saída 0; tag nova sempre unhealthy → up com a tag antiga e saída diferente de 0." },
+      { "id": "T4", "criterio": "CA4", "tipo": "integracao", "arquivo": "scripts/test-deploy-compose.sh", "cenario": "Lendo .github/workflows/backend.yml (yq): o job deploy tem needs com os jobs de teste, if com refs/heads/main, push e vars.VPS_DEPLOY_ENABLED, e permissions packages: write." },
+      { "id": "T5", "criterio": "CA5", "tipo": "integracao", "arquivo": "scripts/test-check-secrets.sh", "cenario": "check-secrets roda em deploy/.env.example e passa; com DB_PASSWORD=abc nele, falha." }
+    ]
+  },
+  {
+    "id": "V10",
+    "etapa": "9-vps",
+    "titulo": "Backup do banco e segurança da VPS",
+    "acao": "Criar deploy/backup/porg-backup.sh (pg_dump -Fc do banco inteiro de dentro do porg-postgres, restic backup para o repositório do RESTIC_REPOSITORY, retenção 7 diários, 4 semanais e 6 mensais, e só 2 dias de cópia local), o timer systemd diário às 03:30 (deploy/backup/porg-backup.service e .timer) e deploy/backup/porg-restore-check.sh, que restaura o último snapshot num Postgres descartável e compara a contagem de linhas. Escrever docs/deploy-vps.md com o passo a passo: usuário deploy com chave SSH, SSH sem senha e sem root (conferindo antes se o deploy do Lynx usa root), ufw e Firewall do hPanel liberando só 22, 80 e 443, fail2ban com backend systemd, swap de 2 GB, unattended-upgrades sem reboot automático, como descobrir a rede e o certresolver do Traefik com docker inspect sem alterar nada, o bucket do Cloudflare R2 e onde guardar os segredos.",
+    "story": "Como Pedro, quero backup diário fora da VPS e a VPS protegida, sem arriscar o Lynx PDV que roda nela.",
+    "arquivos": [
+      "deploy/backup/porg-backup.sh",
+      "deploy/backup/porg-restore-check.sh",
+      "deploy/backup/porg-backup.service",
+      "deploy/backup/porg-backup.timer",
+      "docs/deploy-vps.md",
+      "scripts/test-backup.sh"
+    ],
+    "dependencias": [],
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "porg-backup.sh gera o dump, cria um snapshot restic e aplica a retenção; sai com erro se o pg_dump falhar (set -euo pipefail), sem criar snapshot vazio." },
+      { "id": "CA2", "descricao": "porg-restore-check.sh restaura o último snapshot num Postgres temporário e confirma que as tabelas têm as mesmas contagens do banco de origem." },
+      { "id": "CA3", "descricao": "O timer roda todo dia às 03:30 com Persistent=true e o service é oneshot com o arquivo de ambiente fora do repositório." },
+      { "id": "CA4", "descricao": "docs/deploy-vps.md cobre todos os itens de segurança e diz explicitamente para não reiniciar nem editar o compose do Traefik nem o do pdv-backend." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "integracao", "arquivo": "scripts/test-backup.sh", "cenario": "Com um postgres:17 descartável chamado porg-postgres com 2 tabelas e um repositório restic local: o backup cria 1 snapshot; com o container parado, o script sai diferente de 0 e continua 1 snapshot." },
+      { "id": "T2", "criterio": "CA2", "tipo": "integracao", "arquivo": "scripts/test-backup.sh", "cenario": "Depois do backup, porg-restore-check.sh sai 0 e imprime as contagens iguais; apagando linhas no container restaurado antes da comparação, sai diferente de 0." },
+      { "id": "T3", "criterio": "CA3", "tipo": "unitario", "arquivo": "scripts/test-backup.sh", "cenario": "systemd-analyze verify (ou grep, se indisponível) nos arquivos: OnCalendar=*-*-* 03:30:00, Persistent=true, Type=oneshot e EnvironmentFile=/etc/porganization/backup.env." },
+      { "id": "T4", "criterio": "CA4", "tipo": "unitario", "arquivo": "scripts/test-backup.sh", "cenario": "docs/deploy-vps.md contém as seções SSH, Firewall, fail2ban, Swap, Traefik, Backup e Segredos, e o aviso sobre o Traefik e o pdv-backend." }
+    ]
+  },
+  {
+    "id": "V11",
+    "etapa": "9-vps",
+    "titulo": "Migração dos usuários e dos dados do Supabase",
+    "acao": "Criar deploy/migrate/export-supabase.sh (pg_dump 17 pelo session pooler: dados do schema public sem flyway_schema_history e sem as tabelas de login, e um CSV de auth.users com id, email, encrypted_password, email_confirmed_at e created_at) e deploy/migrate/import-vps.sh (numa transação só: importa o CSV em app_users mantendo id e hash, restaura os dados com --data-only --disable-triggers e imprime a contagem por tabela dos dois lados). Os arquivos exportados ficam fora do repositório e o script avisa para apagá-los depois. Usuários com encrypted_password vazio (cadastro por link, se houver) entram sem senha e precisam usar o 'esqueci a senha'.",
+    "story": "Como Pedro, quero levar meus dados e minha conta para a VPS e entrar com a mesma senha de hoje.",
+    "arquivos": [
+      "deploy/migrate/export-supabase.sh",
+      "deploy/migrate/import-vps.sh",
+      "deploy/migrate/import-users.sql",
+      "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java"
+    ],
+    "dependencias": ["V01", "V03"],
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "Depois do import-users.sql, um usuário do CSV com hash $2a$ do Supabase entra por POST /api/auth/login com a senha original, e o sub do token é o mesmo id de auth.users." },
+      { "id": "CA2", "descricao": "Os dados das tabelas do public ligados a esse id aparecem para ele pela API depois do import (ex.: GET /api/me e uma lista de compromissos)." },
+      { "id": "CA3", "descricao": "Se qualquer passo do import falha, nada fica gravado (transação única) e o script sai diferente de 0." },
+      { "id": "CA4", "descricao": "Usuário com senha vazia no CSV é importado sem conseguir entrar por senha (401) e consegue redefinir pelo esqueci a senha." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java", "cenario": "Dado um CSV com id fixo, email e hash $2a$10$ gerado para 'senhaAntiga1', quando roda o import-users.sql no banco de teste, então login com 'senhaAntiga1' → 200 e sub = id fixo." },
+      { "id": "T2", "criterio": "CA2", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java", "cenario": "Com um compromisso já gravado com user_id = id fixo, depois do import e do login, GET /api/commitments do dia traz o compromisso." },
+      { "id": "T3", "criterio": "CA3", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java", "cenario": "CSV com 2 linhas, a segunda com e-mail repetido → o import falha e app_users continua vazio." },
+      { "id": "T4", "criterio": "CA4", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java", "cenario": "Linha com encrypted_password vazio → importada; login → 401; forgot + reset pelo e-mail do GreenMail → login com a senha nova → 200." }
+    ]
+  },
+  {
+    "id": "V12",
+    "etapa": "9-vps",
+    "titulo": "Virada para a VPS e limpeza do Render e do Supabase",
+    "acao": "Escrever docs/virada-vps.md com o roteiro da virada (dry-run num Preview da Vercel, pausar o cron externo e o Render, export e import da V11, conferir contagens, publicar o frontend, smoke test, quarentena de 2 semanas com Render e Supabase pausados e intactos, e como voltar atrás). Apontar environment.ts para https://porg-api.lynxpdv.cloud/api, trocar o redirect do Google para a URL nova, tirar o InternalCronController, o CRON_SECRET e a liberação de /internal/** do SecurityConfig, apagar render.yaml e atualizar o README, docs/arquitetura.md e a seção 1 deste plano para a arquitetura nova. Criar scripts/smoke-prod.sh. Esta spec só é feita depois da virada manual.",
+    "story": "Como Pedro, quero trocar a produção para a VPS com poucos minutos fora do ar e um caminho claro de volta.",
+    "arquivos": [
+      "docs/virada-vps.md",
+      "scripts/smoke-prod.sh",
+      "frontend/src/environments/environment.ts",
+      "backend/src/main/java/com/porganization/notifications/InternalCronController.java",
+      "backend/src/main/java/com/porganization/security/SecurityConfig.java",
+      "backend/src/main/resources/application.yml",
+      "render.yaml",
+      ".env.example",
+      "README.md",
+      "docs/arquitetura.md",
+      "PLANO_IMPLEMENTACAO.md"
+    ],
+    "dependencias": ["V05", "V06", "V07", "V08", "V09", "V10", "V11"],
+    "status": "pendente",
+    "criterios_de_aceite": [
+      { "id": "CA1", "descricao": "scripts/smoke-prod.sh contra https://porg-api.lynxpdv.cloud passa: /api/health 200 com certificado válido, /internal/reminders/dispatch e /actuator/env 404 por fora, e api.lynxpdv.cloud (Lynx) continua respondendo." },
+      { "id": "CA2", "descricao": "environment.ts aponta para https://porg-api.lynxpdv.cloud/api e não há mais render.yaml, InternalCronController, CRON_SECRET nem /internal/** no código e na configuração." },
+      { "id": "CA3", "descricao": "docs/virada-vps.md tem os passos com horário relativo (T-5, T0...), os comandos de conferência e o roteiro de volta atrás; a arquitetura documentada não cita mais Render nem Supabase como produção." }
+    ],
+    "testes_dos_criterios": [
+      { "id": "T1", "criterio": "CA1", "tipo": "e2e", "arquivo": "scripts/smoke-prod.sh", "cenario": "Rodado depois da virada, sai 0; apontado para um host sem TLS válido, sai diferente de 0." },
+      { "id": "T2", "criterio": "CA2", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/security/SecurityConfigTest.java", "cenario": "POST /internal/reminders/dispatch → 401 (sem rota liberada); uma busca por CRON_SECRET e render.yaml no repositório (fora do histórico do plano) não encontra nada." },
+      { "id": "T3", "criterio": "CA3", "tipo": "unitario", "arquivo": "scripts/check-docs-vps.sh", "cenario": "docs/virada-vps.md contém as marcas T-5 e T0 e a seção 'Voltar atrás'; docs/arquitetura.md não contém 'Render' nem 'Supabase Auth' fora da seção de histórico." }
+    ]
+  }
+]
+```
+
 ## 5. Resumo da ordem
 
 | Etapa | Specs | Resultado ao final |
@@ -2883,8 +3282,9 @@ Uma tela que junta os números de tarefas, estudos e finanças. Os dados já exi
 | 6 Tarefas diárias | T01 a T07 | Hábitos recorrentes com checklist na tela Hoje, sequência, % do mês, lembrete, cronômetro e resumo diário |
 | 7 Design | U01 | App no Intelly Design System: tema, tela Hoje em painel, agenda semanal, gráficos e tema escuro |
 | 8 Estatísticas | S01 | Tela com o progresso de tarefas (mapa de calor), estudos e finanças por período |
+| 9 Migração para a VPS | V01 a V12 | Login próprio na API, API e Postgres na VPS da Hostinger atrás do Traefik, deploy automático, backup diário e virada sem Render nem Supabase |
 
-Total: 68 specs. A B13 (proteção de segredos) entrou depois do plano original e vem logo após a B01, antes de qualquer credencial existir. A E05 (FSRS) não depende de nada e pode ser feita a qualquer momento, inclusive como exercício de Java puro antes da etapa 3.
+Total: 96 specs. A B13 (proteção de segredos) entrou depois do plano original e vem logo após a B01, antes de qualquer credencial existir. A E05 (FSRS) não depende de nada e pode ser feita a qualquer momento, inclusive como exercício de Java puro antes da etapa 3.
 
 As versões das migrações (V1 a V21) assumem a ordem das etapas. Se uma spec for feita fora de ordem, renumere as migrações pendentes antes do merge para o Flyway não encontrar versões fora de sequência.
 
