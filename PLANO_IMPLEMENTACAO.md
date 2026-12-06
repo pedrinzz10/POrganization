@@ -3163,7 +3163,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "scripts/check-secrets.sh"
     ],
     "dependencias": ["B11"],
-    "status": "pendente",
+    "status": "em_andamento",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "`docker compose -f deploy/docker-compose.yml config` valida com o .env.example; nenhum serviço publica ports; o Postgres não está na rede do Traefik; as duas imagens têm tag explícita (sem latest no Postgres)." },
       { "id": "CA2", "descricao": "A API tem as labels do Traefik com traefik.docker.network, Host porg-api.lynxpdv.cloud e PathPrefix /api, entrypoint websecure e certresolver por variável; mem_limit e healthcheck nos dois serviços." },
