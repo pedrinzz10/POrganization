@@ -30,16 +30,6 @@ spring:
   thymeleaf:
     # Só templates de e-mail; a API não renderiza páginas
     check-template-location: false
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          # JWT Signing Keys do Supabase: https://<ref>.supabase.co/auth/v1/.well-known/jwks.json
-          jwk-set-uri: ${SUPABASE_JWKS_URI}
-          # https://<ref>.supabase.co/auth/v1
-          issuer-uri: ${SUPABASE_ISSUER}
-          audiences: authenticated
-          jws-algorithms: ES256, RS256
 
 management:
   endpoints:
@@ -59,6 +49,11 @@ management:
       show-values: never
 
 porganization:
+  auth:
+    # Chave privada EC P-256 em JWK JSON que assina os access tokens (obrigatória)
+    jwt-private-key: ${AUTH_JWT_PRIVATE_KEY:}
+    # Endereço público da API, vai no claim iss, ex.: https://porg-api.lynxpdv.cloud
+    issuer: ${AUTH_ISSUER:}
   cors:
     # Separe várias origens por vírgula
     allowed-origins: ${FRONTEND_ORIGIN:http://localhost:4200}
