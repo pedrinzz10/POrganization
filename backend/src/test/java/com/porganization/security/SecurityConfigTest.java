@@ -8,7 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
@@ -124,6 +126,25 @@ class SecurityConfigTest extends IntegrationTest {
         String unsigned = new PlainJWT(claims).serialize();
 
         getMe(unsigned).andExpect(status().isUnauthorized());
+    }
+
+    // V01 (revisão de segurança): token assinado pela chave da API sem claim exp responde 401
+    @Test
+    void tokenSemClaimExpResponde401() throws Exception {
+        ECKey chave = ECKey.parse(TestJwks.privateKeyJson());
+        Instant now = Instant.now();
+        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                .subject(userId.toString())
+                .issuer(TestJwks.ISSUER)
+                .audience(TestJwks.AUDIENCE)
+                .claim("email", "pedro@teste.com")
+                .issueTime(Date.from(now))
+                .build();
+        SignedJWT semExp = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(chave.getKeyID()).build(), claims);
+        semExp.sign(new ECDSASigner(chave));
+
+        getMe(semExp.serialize()).andExpect(status().isUnauthorized());
     }
 
     // V01 T6 (CA5)
