@@ -39,6 +39,14 @@ read_env_tag() {
   grep -E '^IMAGE_TAG=' "$1" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d ' \t\r\n' || true
 }
 
+file_has_cr() {
+  [ -f "$1" ] && [ "$(wc -c < "$1")" -ne "$(tr -d '\r' < "$1" | wc -c)" ]
+}
+
+file_has_tab() {
+  [ -f "$1" ] && [ "$(wc -c < "$1")" -ne "$(tr -d '\t' < "$1" | wc -c)" ]
+}
+
 COMPOSE_FILE="$ROOT/deploy/docker-compose.yml"
 ENV_EXAMPLE="$ROOT/deploy/.env.example"
 DEPLOY_SCRIPT="$ROOT/deploy/deploy.sh"
@@ -246,6 +254,56 @@ else
     ok "T3 (CA3): deploy/deploy.sh referencia timeout de 90 s"
   else
     fail "T3 (CA3): deploy/deploy.sh não referencia timeout de 90 s"
+  fi
+
+  # Verificações de encoding e escapes em deploy/deploy.sh (sem CR/TAB literais,
+  # printf/tr usando escapes \n, \t, \r em vez de caracteres de controle, e eol i/lf no git).
+  if file_has_cr "$DEPLOY_SCRIPT"; then
+    fail "T3 (CA3): deploy/deploy.sh contém byte CR literal"
+  else
+    ok "T3 (CA3): deploy/deploy.sh não contém byte CR literal"
+  fi
+
+  if file_has_tab "$DEPLOY_SCRIPT"; then
+    fail "T3 (CA3): deploy/deploy.sh contém byte TAB literal"
+  else
+    ok "T3 (CA3): deploy/deploy.sh não contém byte TAB literal"
+  fi
+
+  bad_escape_lines=()
+  line_no=0
+  while IFS= read -r raw_line || [ -n "$raw_line" ]; do
+    line_no=$((line_no + 1))
+    # Ignora comentários
+    [[ "$raw_line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$raw_line" =~ (^|[[:space:]\;\&\|\(])printf[[:space:]] ]]; then
+      sq_only="${raw_line//[^\']/}"
+      if [ $(( ${#sq_only} % 2 )) -ne 0 ] || [[ "$raw_line" != *'\n'* ]]; then
+        bad_escape_lines+=("linha $line_no (printf)")
+      fi
+    fi
+    if [[ "$raw_line" =~ (^|[[:space:]\;\&\|\(])tr[[:space:]] ]]; then
+      sq_only="${raw_line//[^\']/}"
+      if [ $(( ${#sq_only} % 2 )) -ne 0 ] \
+        || [[ "$raw_line" != *'\t'* ]] \
+        || [[ "$raw_line" != *'\r'* ]] \
+        || [[ "$raw_line" != *'\n'* ]]; then
+        bad_escape_lines+=("linha $line_no (tr)")
+      fi
+    fi
+  done < "$DEPLOY_SCRIPT"
+
+  if [ "${#bad_escape_lines[@]}" -eq 0 ]; then
+    ok "T3 (CA3): cada printf/tr em deploy/deploy.sh usa escapes (\\n, \\t, \\r) em vez de caracteres de controle"
+  else
+    fail "T3 (CA3): printf/tr com caractere de controle ou sem escape em deploy/deploy.sh: ${bad_escape_lines[*]}"
+  fi
+
+  eol_info="$(git -C "$ROOT" ls-files --eol deploy/deploy.sh 2>/dev/null | tr -d '\r' || true)"
+  if [[ "$eol_info" == i/lf[[:space:]]* ]]; then
+    ok "T3 (CA3): git ls-files --eol deploy/deploy.sh mostra i/lf"
+  else
+    fail "T3 (CA3): git ls-files --eol deploy/deploy.sh deveria mostrar i/lf (encontrado: '$eol_info')"
   fi
 
   FAKEBIN="$TMP/fakebin"
@@ -471,6 +529,46 @@ EOF
     ok "T3 (CA3): primeiro deploy sem .current_tag que falha não deixa .env na tag quebrada"
   else
     fail "T3 (CA3): primeiro deploy sem .current_tag que falha deixou estado inválido (exit=$t3e_code, has_current_tag=$([ -f "$T3E_DIR/.current_tag" ] && echo yes || echo no), .env IMAGE_TAG='$t3e_env_tag')"
+  fi
+
+  # T3f: .current_tag gravado com CRLF ("sha-old111\r\n") e tag nova unhealthy ->
+  # rollback chama docker falso com tag exata "sha-old111" (sem \r) e .env termina com IMAGE_TAG=sha-old111 sem \r.
+  # Normaliza CR ao copiar deploy.sh para reproduzir exatamente o arquivo com i/lf (como no git/Linux).
+  T3F_DIR="$TMP/t3-crlf-current-tag"
+  mkdir -p "$T3F_DIR"
+  tr -d '\r' < "$DEPLOY_SCRIPT" > "$T3F_DIR/deploy.sh"
+  [ -f "$COMPOSE_FILE" ] && cp "$COMPOSE_FILE" "$T3F_DIR/docker-compose.yml" || touch "$T3F_DIR/docker-compose.yml"
+  printf 'IMAGE_TAG=sha-old111\n' > "$T3F_DIR/.env"
+  printf 'sha-old111\r\n' > "$T3F_DIR/.current_tag"
+
+  t3f_code=0
+  (
+    cd "$T3F_DIR"
+    PATH="$FAKEBIN:$PATH" \
+    FAKE_DOCKER_LOG="$TMP/t3f.log" \
+    FAKE_DOCKER_RUNNING_TAG="$TMP/t3f.running" \
+    FAKE_HEALTH_MODE="unhealthy" \
+    FAKE_BAD_TAG="sha-bad333" \
+    HEALTH_TIMEOUT=2 \
+    bash ./deploy.sh sha-bad333
+  ) >"$TMP/t3f.out" 2>&1 || t3f_code=$?
+
+  t3f_last_up="$(grep -E 'args=.*compose (.* )?up( |$)' "$TMP/t3f.log" 2>/dev/null | tail -n 1 || true)"
+  t3f_log_has_cr=false
+  file_has_cr "$TMP/t3f.log" && t3f_log_has_cr=true
+  t3f_env_has_cr=false
+  file_has_cr "$T3F_DIR/.env" && t3f_env_has_cr=true
+  t3f_env_exact=false
+  LC_ALL=C grep -qx 'IMAGE_TAG=sha-old111' "$T3F_DIR/.env" 2>/dev/null && t3f_env_exact=true
+
+  if [ "$t3f_code" -ne 0 ] \
+    && [[ "$t3f_last_up" == "tag=sha-old111 args="* ]] \
+    && [ "$t3f_log_has_cr" = "false" ] \
+    && [ "$t3f_env_has_cr" = "false" ] \
+    && [ "$t3f_env_exact" = "true" ]; then
+    ok "T3 (CA3): .current_tag com CRLF faz rollback com tag exata sha-old111 (sem CR) no docker e no .env"
+  else
+    fail "T3 (CA3): .current_tag com CRLF falhou no rollback (exit=$t3f_code, log_cr=$t3f_log_has_cr, env_cr=$t3f_env_has_cr, env_exact=$t3f_env_exact)"
   fi
 fi
 
