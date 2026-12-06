@@ -5517,7 +5517,7 @@
         "scripts/test-backup.sh"
       ],
       "dependencias": [],
-      "status": "em_andamento",
+      "status": "em_revisao",
       "criterios_de_aceite": [
         {
           "id": "CA1",

@@ -1,0 +1,144 @@
+# Deploy na VPS: segurança e backup
+
+VPS Hostinger KVM 1, Ubuntu 24.04, IP `179.198.124.207`, compartilhada com o Lynx PDV.
+A API fica em `porg-api.lynxpdv.cloud` (registro DNS já criado).
+
+> **Aviso: não reiniciar nem editar o compose do Traefik nem o do pdv-backend.**
+> Eles atendem o Lynx PDV em produção. O POrganization só se conecta à rede do Traefik
+> (por labels nos próprios containers) e nunca mexe nesses dois projetos.
+
+Faça os passos na ordem. Sempre mantenha uma sessão SSH aberta ao alterar o SSH ou o firewall.
+
+## 1. Usuário deploy e SSH
+
+Antes de desligar o login por root, **confira como o deploy do Lynx PDV acessa a VPS**
+(chave do GitHub Actions, scripts, `ssh root@...`). Se ele usa root, mantenha o root por
+chave até migrá-lo, ou migre o Lynx primeiro. Não quebre o deploy do Lynx.
+
+```bash
+adduser --disabled-password --gecos "" deploy
+usermod -aG docker,sudo deploy
+install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+# cole a chave pública em /home/deploy/.ssh/authorized_keys (chmod 600, dono deploy)
+```
+
+Teste `ssh deploy@179.198.124.207` em outra janela. Depois, em `/etc/ssh/sshd_config.d/99-porg.conf`:
+
+```
+PasswordAuthentication no
+PermitRootLogin no
+PubkeyAuthentication yes
+```
+
+Se o Lynx usa root, use `PermitRootLogin prohibit-password` no lugar de `no`.
+Valide com `sshd -t` e recarregue com `systemctl reload ssh` (sem senha e sem root só depois do teste).
+
+## 2. Firewall
+
+Duas camadas, liberando apenas **22, 80 e 443**:
+
+1. **Firewall do hPanel** (Hostinger): regras de entrada TCP 22, 80 e 443; o resto descartado.
+2. **ufw** na VPS:
+
+```bash
+ufw default deny incoming
+ufw default allow outgoing
+ufw allow 22/tcp
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw enable
+```
+
+Atenção: portas publicadas pelo Docker passam por cima do ufw. Nunca publique a porta do
+Postgres (`ports:`); use só a rede interna do compose.
+
+## 3. fail2ban
+
+```bash
+apt install -y fail2ban
+```
+
+`/etc/fail2ban/jail.d/sshd.local`:
+
+```
+[sshd]
+enabled = true
+backend = systemd
+maxretry = 5
+bantime = 1h
+```
+
+`systemctl restart fail2ban` e confira com `fail2ban-client status sshd`.
+
+## 4. Swap de 2 GB e atualizações
+
+```bash
+fallocate -l 2G /swapfile && chmod 600 /swapfile
+mkswap /swapfile && swapon /swapfile
+echo '/swapfile none swap sw 0 0' >> /etc/fstab
+```
+
+Atualizações automáticas de segurança, **sem reboot automático**:
+
+```bash
+apt install -y unattended-upgrades
+dpkg-reconfigure -plow unattended-upgrades
+```
+
+Em `/etc/apt/apt.conf.d/50unattended-upgrades` deixe `Unattended-Upgrade::Automatic-Reboot "false";`.
+Reinicie a VPS manualmente, em horário combinado, quando `/var/run/reboot-required` existir.
+
+## 5. Traefik existente (somente leitura)
+
+Descubra a rede e o certresolver **sem alterar nada**:
+
+```bash
+docker ps --format '{{.Names}}'
+docker inspect <container-do-traefik> --format '{{json .NetworkSettings.Networks}}'
+docker inspect <container-do-traefik> --format '{{json .Args}}'          # procure certificatesresolvers.<nome>
+docker inspect pdv-backend --format '{{json .Config.Labels}}'            # veja como o Lynx declara rota e resolver
+```
+
+Use o nome da rede como rede externa (`external: true`) no compose do POrganization e o nome do
+certresolver nas labels do container da API
+(`traefik.http.routers.porg-api.rule=Host(\`porg-api.lynxpdv.cloud\`)`, `...tls.certresolver=<nome>`).
+Não reinicie nem edite o Traefik nem o pdv-backend para isso.
+
+## 6. Backup do banco
+
+Backup diário às 03:30, fora da VPS, com restic no Cloudflare R2.
+
+1. Crie um bucket R2 (ex.: `porganization-backup`) e um token de API restrito a esse bucket
+   (leitura e escrita de objetos).
+2. Crie `/etc/porganization/backup.env` (`chmod 600`, dono root, **fora do repositório**):
+
+```
+RESTIC_REPOSITORY=s3:https://<ACCOUNT_ID>.r2.cloudflarestorage.com/porganization-backup
+RESTIC_PASSWORD=<senha-do-repositorio>
+AWS_ACCESS_KEY_ID=<access-key-do-r2>
+AWS_SECRET_ACCESS_KEY=<secret-do-r2>
+```
+
+3. Instale `restic`, rode `restic init` uma vez com essas variáveis e instale as unidades:
+
+```bash
+install -d /opt/porganization && git clone <repo> /opt/porganization   # ou copie deploy/backup
+cp deploy/backup/porg-backup.{service,timer} /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now porg-backup.timer
+systemctl start porg-backup.service && journalctl -u porg-backup.service
+```
+
+O script faz `pg_dump -Fc` de dentro do container `porg-postgres`, envia ao restic, mantém
+7 diários, 4 semanais e 6 mensais e guarda só 2 dias de cópia local em `/var/backups/porganization`.
+
+Teste a restauração periodicamente (por exemplo, mensal):
+`set -a; . /etc/porganization/backup.env; set +a; deploy/backup/porg-restore-check.sh`.
+Ele restaura o último snapshot num Postgres descartável e compara as contagens de linhas.
+
+## 7. Segredos
+
+- Nunca no Git. Senhas, chaves JWT, credenciais do R2 e `RESTIC_PASSWORD` ficam em arquivos
+  `chmod 600` na VPS (`/etc/porganization/*.env`) e **também** num cofre de segredos
+  (gerenciador de senhas da equipe), porque perder a `RESTIC_PASSWORD` torna os backups ilegíveis.
+- Guarde no cofre: senha do Postgres, `JWT_SECRET`, `RESTIC_PASSWORD`, chaves do R2 e a chave SSH de deploy.
+- Rode `bash scripts/check-secrets.sh` antes de commitar.
