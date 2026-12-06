@@ -3110,7 +3110,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "backend/src/main/resources/application.yml"
     ],
     "dependencias": ["I05", "I08", "T05"],
-    "status": "pendente",
+    "status": "em_andamento",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Com a propriedade verdadeira, o scheduler existe e dispara lembretes, resumos, aviso dos agendados e lembretes de tarefas num ciclo, e Google sync e import em outro; com ela falsa ou ausente, o bean não existe." },
       { "id": "CA2", "descricao": "Se um job lança exceção, os seguintes do mesmo ciclo rodam e o erro vai para o log com o nome do job." },
