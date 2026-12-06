@@ -5330,7 +5330,7 @@
         "I08",
         "T05"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
