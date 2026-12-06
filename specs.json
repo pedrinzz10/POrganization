@@ -5385,7 +5385,7 @@
       "dependencias": [
         "B11"
       ],
-      "status": "em_revisao",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",

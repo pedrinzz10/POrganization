@@ -3136,7 +3136,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "backend/src/test/java/com/porganization/FlywayCleanDatabaseIT.java"
     ],
     "dependencias": ["B11"],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Num Postgres 17 vazio, a API sobe e o flyway_schema_history tem todas as versões de V1 à última, sem linha de baseline, e o Hibernate valida o esquema." },
       { "id": "CA2", "descricao": "application.yml não tem mais baseline-on-migrate nem baseline-version." },
