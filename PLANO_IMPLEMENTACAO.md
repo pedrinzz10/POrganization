@@ -3048,7 +3048,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
     ],
     "dependencias": ["V02", "V03"],
     "conceito_angular": "HttpContextToken: um valor que viaja junto com a requisição e que o interceptor lê, aqui usado para marcar as chamadas de login que não devem receber o Bearer nem derrubar a sessão num 401.",
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "signIn chama POST /api/auth/login, salva a sessão em localStorage['porg-session'] e isAuthenticated() vira true; ao recarregar o app, a sessão salva é lida antes do guard decidir." },
       { "id": "CA2", "descricao": "Com o token a menos de 60 s de expirar, uma requisição à API renova antes e usa o token novo; três requisições simultâneas geram uma única chamada a /api/auth/refresh." },

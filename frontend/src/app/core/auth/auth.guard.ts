@@ -6,7 +6,7 @@ import { AuthService } from './auth.service';
 export const authGuard: CanActivateFn = async () => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  // Ao recarregar a página, espera o Supabase ler a sessão salva antes de decidir
+  // Ao recarregar a página, espera a sessão salva (localStorage) ser lida antes de decidir
   await auth.ready;
   return auth.isAuthenticated() ? true : router.createUrlTree(['/login']);
 };

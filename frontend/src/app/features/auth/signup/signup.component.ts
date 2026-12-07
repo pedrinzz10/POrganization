@@ -4,7 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 
 function senhasIguais(group: AbstractControl): ValidationErrors | null {
@@ -42,7 +42,7 @@ function senhasIguais(group: AbstractControl): ValidationErrors | null {
                 <mat-label>Senha</mat-label>
                 <input matInput type="password" formControlName="password" autocomplete="new-password" required />
                 @if (form.controls.password.invalid) {
-                  <mat-error>Use pelo menos 6 caracteres.</mat-error>
+                  <mat-error>Use pelo menos 8 caracteres, com letras e números.</mat-error>
                 }
               </mat-form-field>
 
@@ -74,12 +74,12 @@ function senhasIguais(group: AbstractControl): ValidationErrors | null {
 })
 export class SignupComponent {
   private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
 
   readonly form = inject(FormBuilder).nonNullable.group(
     {
       email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required, Validators.minLength(6)]],
+      // Mesma regra da API: 8+ caracteres com ao menos uma letra e um número
+      password: ['', [Validators.required, Validators.minLength(8), Validators.pattern(/^(?=.*\p{L})(?=.*\d).*$/u)]],
       confirmation: ['', Validators.required],
     },
     { validators: senhasIguais },
@@ -97,12 +97,9 @@ export class SignupComponent {
     this.error.set(null);
     const { email, password } = this.form.getRawValue();
     try {
-      const { needsEmailConfirmation } = await this.auth.signUp(email, password);
-      if (needsEmailConfirmation) {
-        this.confirmationSent.set(true);
-      } else {
-        await this.router.navigate(['/hoje']);
-      }
+      // A API sempre pede a confirmação por e-mail antes do primeiro login
+      await this.auth.signUp(email, password);
+      this.confirmationSent.set(true);
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'Não foi possível criar a conta. Tente de novo.');
     } finally {

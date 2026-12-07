@@ -62,7 +62,7 @@ describe('LoginComponent', () => {
   });
 
   // B07 T2 (CA2)
-  it('com erro do Supabase, mostra a mensagem na tela', async () => {
+  it('com erro da API, mostra a mensagem na tela', async () => {
     auth.signIn.mockRejectedValue(new Error('Invalid login'));
     await preencher('pedro@teste.com', 'segredo123');
 
