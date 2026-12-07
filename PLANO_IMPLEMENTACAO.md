@@ -312,7 +312,7 @@ Regras:
     "arquivos": ["backend/Dockerfile", "backend/.dockerignore", "render.yaml", "frontend/vercel.json", "frontend/src/environments/environment.ts", "frontend/playwright.prod.config.ts"],
     "dependencias": ["B09", "B10"],
     "status": "bloqueada",
-    "nota": "Arquivos de deploy e CA1 prontos. CA2 e CA3 dependem do deploy real com as contas do Pedro (Render, Vercel e Supabase); os testes estão prontos em frontend/e2e/smoke-prod.spec.ts (npm run e2e:prod).",
+    "nota": "Arquivos de deploy e CA1 prontos. CA2 e CA3 dependem do deploy real com as contas do Pedro (Render, Vercel e Supabase); os testes estão prontos em frontend/e2e/smoke-prod.spec.ts (npm run e2e:prod). Substituída pela etapa 9 (verificado em 2026-12-06: o domínio do projeto no Supabase não resolve mais e a API no Render não responde); a V08 e a V09 não dependem mais dela.",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "`docker build` do backend gera imagem que sobe e responde /api/health." },
       { "id": "CA2", "descricao": "Recarregar a página em /financas na Vercel não dá 404 (rewrite SPA)." },
@@ -2886,7 +2886,7 @@ A API e o banco saem do Render e do Supabase para a VPS da Hostinger (KVM 1: 1 v
 | RLS sem policies continua em toda tabela | não protege mais nada fora do Supabase, mas tirar exige mexer em todas as tabelas; fica para depois da virada |
 | Backup diário `pg_dump` + `restic` para o Cloudflare R2, além do backup semanal da Hostinger | restaurar o snapshot da Hostinger volta a VPS inteira, inclusive o Lynx |
 
-Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02 e V03 rodam juntas depois da V01 (cada uma no seu controller); V04 depois da V02 (usa o envio de e-mail e os tokens de e-mail dela); V05 depois de V02 e V03; V11 depois de V03 e V04; V06 depois de V04 e V05; V12 é a virada, por último. Uma spec só começa quando as dependências tiveram testes verdes, revisão aprovada e PR mergeado. V01 a V06 e V11 fazem merge na branch de integração `etapa-9-vps` (elas trocam o login e derrubariam a produção atual); V07 a V10 vão direto para a `main`; a V12 leva a `etapa-9-vps` para a `main`. Toda migração nova desta etapa fica na V33 (só a V01 cria tabela).
+Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B11, deploy no Render e no Supabase, deixou de ser pré-requisito: o projeto do Supabase não responde mais e a etapa 9 substitui esse deploy); V02 e V03 rodam juntas depois da V01 (cada uma no seu controller); V04 depois da V02 (usa o envio de e-mail e os tokens de e-mail dela); V05 depois de V02 e V03; V11 depois de V03 e V04; V06 depois de V04 e V05; V12 é a virada, por último. Uma spec só começa quando as dependências tiveram testes verdes, revisão aprovada e PR mergeado. V01 a V06 e V11 fazem merge na branch de integração `etapa-9-vps` (elas trocam o login e derrubariam a produção atual); V07 a V10 vão direto para a `main`; a V12 leva a `etapa-9-vps` para a `main`. Toda migração nova desta etapa fica na V33 (só a V01 cria tabela).
 
 ```json
 [
@@ -3135,7 +3135,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "backend/src/test/java/com/porganization/FlywaySupabaseBaselineIT.java",
       "backend/src/test/java/com/porganization/FlywayCleanDatabaseIT.java"
     ],
-    "dependencias": ["B11"],
+    "dependencias": [],
     "status": "pendente",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Num Postgres 17 vazio, a API sobe e o flyway_schema_history tem todas as versões de V1 à última, sem linha de baseline, e o Hibernate valida o esquema." },
@@ -3162,7 +3162,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "scripts/test-deploy-compose.sh",
       "scripts/check-secrets.sh"
     ],
-    "dependencias": ["B11"],
+    "dependencias": [],
     "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "`docker compose -f deploy/docker-compose.yml config` valida com o .env.example; nenhum serviço publica ports; o Postgres não está na rede do Traefik; as duas imagens têm tag explícita (sem latest no Postgres)." },
@@ -3194,7 +3194,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "scripts/test-backup.sh"
     ],
     "dependencias": [],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "porg-backup.sh gera o dump, cria um snapshot restic e aplica a retenção; sai com erro se o pg_dump falhar (set -euo pipefail), sem criar snapshot vazio." },
       { "id": "CA2", "descricao": "porg-restore-check.sh restaura o último snapshot num Postgres temporário e confirma que as tabelas têm as mesmas contagens do banco de origem." },
@@ -3221,7 +3221,8 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java"
     ],
     "dependencias": ["V01", "V03", "V04"],
-    "status": "pendente",
+    "status": "bloqueada",
+    "nota": "O projeto do Supabase provavelmente foi excluído (o domínio não resolve desde 2026-12-06). Antes de começar, confirmar no painel do Supabase se há projeto ou backup para exportar; se não houver, esta spec deixa de copiar dados e usuários e a VPS começa com o banco vazio criado pelo Flyway.",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Depois do import-users.sql, um usuário do CSV com hash $2a$ do Supabase entra por POST /api/auth/login com a senha original, e o sub do token é o mesmo id de auth.users." },
       { "id": "CA2", "descricao": "Os dados das tabelas do public ligados a esse id aparecem para ele pela API depois do import (ex.: GET /api/me e uma lista de compromissos)." },
