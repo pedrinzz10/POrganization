@@ -869,7 +869,7 @@
         "B10"
       ],
       "status": "bloqueada",
-      "nota": "Arquivos de deploy e CA1 prontos. CA2 e CA3 dependem do deploy real com as contas do Pedro (Render, Vercel e Supabase); os testes estão prontos em frontend/e2e/smoke-prod.spec.ts (npm run e2e:prod).",
+      "nota": "Arquivos de deploy e CA1 prontos. CA2 e CA3 dependem do deploy real com as contas do Pedro (Render, Vercel e Supabase); os testes estão prontos em frontend/e2e/smoke-prod.spec.ts (npm run e2e:prod). Substituída pela etapa 9 (verificado em 2026-12-06: o domínio do projeto no Supabase não resolve mais e a API no Render não responde); a V08 e a V09 não dependem mais dela.",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -5383,9 +5383,7 @@
         "backend/src/test/java/com/porganization/FlywaySupabaseBaselineIT.java",
         "backend/src/test/java/com/porganization/FlywayCleanDatabaseIT.java"
       ],
-      "dependencias": [
-        "B11"
-      ],
+      "dependencias": [],
       "status": "pendente",
       "criterios_de_aceite": [
         {
@@ -5439,9 +5437,7 @@
         "scripts/test-deploy-compose.sh",
         "scripts/check-secrets.sh"
       ],
-      "dependencias": [
-        "B11"
-      ],
+      "dependencias": [],
       "status": "pendente",
       "criterios_de_aceite": [
         {
@@ -5585,7 +5581,8 @@
         "V03",
         "V04"
       ],
-      "status": "pendente",
+      "status": "bloqueada",
+      "nota": "O projeto do Supabase provavelmente foi excluído (o domínio não resolve desde 2026-12-06). Antes de começar, confirmar no painel do Supabase se há projeto ou backup para exportar; se não houver, esta spec deixa de copiar dados e usuários e a VPS começa com o banco vazio criado pelo Flyway.",
       "criterios_de_aceite": [
         {
           "id": "CA1",
