@@ -1,6 +1,6 @@
 # Deploy na VPS: segurança e backup
 
-VPS Hostinger KVM 1, Ubuntu 24.04, IP `179.198.124.207`, compartilhada com o Lynx PDV.
+VPS Hostinger KVM 1, Ubuntu 24.04, IP `<IP_DA_VPS>`, compartilhada com o Lynx PDV.
 A API fica em `porg-api.lynxpdv.cloud` (registro DNS já criado).
 
 > **Aviso: não reiniciar nem editar o compose do Traefik nem o do pdv-backend.**
@@ -22,7 +22,7 @@ install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
 # cole a chave pública em /home/deploy/.ssh/authorized_keys (chmod 600, dono deploy)
 ```
 
-Teste `ssh deploy@179.198.124.207` em outra janela. Depois, em `/etc/ssh/sshd_config.d/99-porg.conf`:
+Teste `ssh deploy@<IP_DA_VPS>` em outra janela. Depois, em `/etc/ssh/sshd_config.d/00-porg.conf`:
 
 ```
 PasswordAuthentication no
@@ -31,7 +31,13 @@ PubkeyAuthentication yes
 ```
 
 Se o Lynx usa root, use `PermitRootLogin prohibit-password` no lugar de `no`.
-Valide com `sshd -t` e recarregue com `systemctl reload ssh` (sem senha e sem root só depois do teste).
+O prefixo `00-` é de propósito: o sshd usa o primeiro valor lido, e o `50-cloud-init.conf` do Ubuntu
+(que costuma ligar `PasswordAuthentication yes`) vence qualquer arquivo com prefixo maior.
+Valide com `sshd -t`, recarregue com `systemctl reload ssh` e confira a configuração efetiva:
+
+```bash
+sshd -T | grep -E 'passwordauthentication|permitrootlogin'
+```
 
 ## 2. Firewall
 
@@ -101,7 +107,13 @@ docker inspect pdv-backend --format '{{json .Config.Labels}}'            # veja 
 
 Use o nome da rede como rede externa (`external: true`) no compose do POrganization e o nome do
 certresolver nas labels do container da API
-(`traefik.http.routers.porg-api.rule=Host(\`porg-api.lynxpdv.cloud\`)`, `...tls.certresolver=<nome>`).
+(regra do roteador e resolver):
+
+```
+traefik.http.routers.porg-api.rule=Host(`porg-api.lynxpdv.cloud`) && PathPrefix(`/api`)
+traefik.http.routers.porg-api.tls.certresolver=<nome>
+```
+
 Não reinicie nem edite o Traefik nem o pdv-backend para isso.
 
 ## 6. Backup do banco
@@ -123,6 +135,7 @@ AWS_SECRET_ACCESS_KEY=<secret-do-r2>
 
 ```bash
 install -d /opt/porganization && git clone <repo> /opt/porganization   # ou copie deploy/backup
+cd /opt/porganization
 cp deploy/backup/porg-backup.{service,timer} /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now porg-backup.timer
 systemctl start porg-backup.service && journalctl -u porg-backup.service
@@ -140,5 +153,5 @@ Ele restaura o último snapshot num Postgres descartável e compara as contagens
 - Nunca no Git. Senhas, chaves JWT, credenciais do R2 e `RESTIC_PASSWORD` ficam em arquivos
   `chmod 600` na VPS (`/etc/porganization/*.env`) e **também** num cofre de segredos
   (gerenciador de senhas da equipe), porque perder a `RESTIC_PASSWORD` torna os backups ilegíveis.
-- Guarde no cofre: senha do Postgres, `JWT_SECRET`, `RESTIC_PASSWORD`, chaves do R2 e a chave SSH de deploy.
+- Guarde no cofre: senha do Postgres, `AUTH_JWT_PRIVATE_KEY`, `RESTIC_PASSWORD`, chaves do R2 e a chave SSH de deploy.
 - Rode `bash scripts/check-secrets.sh` antes de commitar.

@@ -27,7 +27,7 @@ contagens() {
 }
 
 echo "restaurando o último snapshot"
-restic restore latest --target "$WORK/restore"
+restic restore latest --tag porganization --target "$WORK/restore"
 dump="$(find "$WORK/restore" -name 'porg-*.dump' | sort | tail -n 1)"
 [ -n "$dump" ] || { echo "dump não encontrado no snapshot" >&2; exit 1; }
 
@@ -36,10 +36,10 @@ docker run -d --name "$RESTORE_CONTAINER" \
   -e POSTGRES_USER="$POSTGRES_USER" -e POSTGRES_DB="$POSTGRES_DB" \
   -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 >/dev/null
 for _ in $(seq 1 60); do
-  docker exec "$RESTORE_CONTAINER" pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1 && break
+  docker exec "$RESTORE_CONTAINER" pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1 && break
   sleep 1
 done
-docker exec "$RESTORE_CONTAINER" pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null
+docker exec "$RESTORE_CONTAINER" pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null
 
 docker exec -i "$RESTORE_CONTAINER" pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
   --no-owner --clean --if-exists < "$dump"
@@ -58,6 +58,15 @@ while IFS='=' read -r tabela n_origem; do
   echo "tabela $tabela: origem=$n_origem restaurado=${n_rest:-ausente}"
   [ "$n_origem" = "${n_rest:-}" ] || divergiu=1
 done <<< "$origem"
+
+# Sentido inverso: tabela que existe só no banco restaurado também é divergência
+while IFS='=' read -r tabela n_rest; do
+  if ! printf '%s
+' "$origem" | grep -q "^${tabela}="; then
+    echo "tabela $tabela: só existe no restaurado (restaurado=$n_rest)"
+    divergiu=1
+  fi
+done <<< "$restaurado"
 
 if [ "$divergiu" -ne 0 ]; then
   echo "DIVERGÊNCIA entre origem e restauração" >&2
