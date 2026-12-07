@@ -1,0 +1,45 @@
+# Override de teste do compose da VPS (spec V11): roda o stack fora da VPS.
+# Uso (veja scripts/test-primeira-subida.sh):
+#   docker compose -p <projeto> --env-file <.env de teste> \
+#     -f deploy/docker-compose.yml -f deploy/docker-compose.test.yml up -d
+# Nunca usar na VPS: publica a API em 127.0.0.1 e troca o SMTP por um Mailpit.
+
+services:
+  porg-postgres:
+    # Sem nome fixo: o projeto do compose isola os containers do teste
+    container_name: !reset null
+
+  porg-api:
+    container_name: !reset null
+    # Só a rede interna; a rede do Traefik não existe fora da VPS
+    networks: !override
+      - porg_internal
+    ports:
+      - "127.0.0.1:${PORG_TEST_API_PORT:-18081}:8080"
+    depends_on:
+      mailpit:
+        condition: service_started
+    environment:
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+      # Com mail.smtp.auth=true o JavaMail recusa conectar sem usuário e senha,
+      # então vão valores fictícios que o Mailpit aceita (não são segredos)
+      MAIL_USERNAME: teste
+      MAIL_PASSWORD: teste
+      PORGANIZATION_AUTH_REQUIRE_EMAIL_CONFIRMATION: "true"
+
+  mailpit:
+    # SMTP falso: guarda os e-mails e expõe uma API HTTP para o teste ler
+    image: axllent/mailpit:v1.27.11
+    environment:
+      # Aceita qualquer usuário e senha via AUTH sem TLS, como o porg-api manda
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    networks:
+      - porg_internal
+    ports:
+      - "127.0.0.1:${PORG_TEST_MAIL_PORT:-18025}:8025"
+
+networks:
+  # Remove a rede externa do Traefik herdada do compose da VPS
+  traefik: !reset null
