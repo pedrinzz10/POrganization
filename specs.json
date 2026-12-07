@@ -187,7 +187,7 @@
     }
   ],
   "total_specs": 96,
-  "total_criterios": 289,
+  "total_criterios": 290,
   "specs": [
     {
       "id": "B01",
@@ -5192,6 +5192,10 @@
         {
           "id": "CA7",
           "descricao": "O package.json não tem @supabase/supabase-js e nenhum arquivo em frontend/src referencia supabase; npm test e os e2e passam com a sessão plantada nova."
+        },
+        {
+          "id": "CA8",
+          "descricao": "Com duas abas abertas, a aba que precisa renovar primeiro relê localStorage['porg-session'] e usa a sessão que outra aba já renovou; só uma aba por vez chama /api/auth/refresh, e a sessão salva por uma aba vale nas outras (evento storage). Duas abas renovando ao mesmo tempo não derrubam a sessão (a API revoga a família quando o mesmo refresh token é usado duas vezes)."
         }
       ],
       "testes_dos_criterios": [
@@ -5243,6 +5247,13 @@
           "tipo": "e2e",
           "arquivo": "frontend/e2e/navigation.spec.ts",
           "cenario": "Com entrarComSessaoFalsa plantando porg-session, o app abre em /hoje logado; uma busca por 'supabase' em frontend/src e frontend/package.json não encontra nada."
+        },
+        {
+          "id": "T8",
+          "criterio": "CA8",
+          "tipo": "componente",
+          "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts",
+          "cenario": "Dado sessão quase expirada em memória e localStorage já com um par mais novo (gravado por outra aba), quando freshAccessToken roda, então usa o token do localStorage sem chamar /api/auth/refresh; e dado navigator.locks disponível, então a renovação roda dentro de navigator.locks.request('porg-refresh') e relê o localStorage já dentro do lock (sem a API de locks, cai na renovação única por aba); e dado um evento storage com sessão nova, então isAuthenticated e o próximo Bearer usam a sessão nova; e dado logout em outra aba (porg-session removida), então esta aba encerra a sessão."
         }
       ]
     },
