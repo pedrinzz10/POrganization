@@ -165,7 +165,19 @@ Antes da virada, ensaie tudo na sua máquina com `bash scripts/test-primeira-sub
 o mesmo compose com o override `deploy/docker-compose.test.yml` (Mailpit no lugar do SMTP, API só
 em 127.0.0.1) e derruba tudo no fim, inclusive os volumes.
 
-1. **Gere a `AUTH_JWT_PRIVATE_KEY`** numa máquina com Node 18+ (uma chave nova, só da produção):
+1. **Copie os arquivos para a VPS** antes do primeiro deploy. Da sua máquina, na raiz do
+   repositório, com o usuário `deploy` da seção 1:
+
+   ```bash
+   ssh deploy@<IP_DA_VPS> 'sudo install -d -o deploy -g deploy /opt/porganization'
+   scp deploy/docker-compose.yml deploy/deploy.sh deploy/confirmar-conta.sh \
+     deploy@<IP_DA_VPS>:/opt/porganization/
+   ```
+
+   O `docker-compose.yml` e o `deploy.sh` são os mesmos que o deploy do GitHub Actions copia
+   depois a cada versão. O `confirmar-conta.sh` só chega à VPS por esse `scp`.
+
+2. **Gere a `AUTH_JWT_PRIVATE_KEY`** numa máquina com Node 18+ (uma chave nova, só da produção):
 
    ```bash
    node -e "crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']).then(k=>crypto.subtle.exportKey('jwk',k.privateKey)).then(j=>console.log(JSON.stringify({...j,kid:'k1',alg:'ES256',use:'sig'})))"
@@ -173,15 +185,20 @@ em 127.0.0.1) e derruba tudo no fim, inclusive os volumes.
 
    Guarde a saída no cofre de segredos (seção 7). Nunca reaproveite a chave de teste.
 
-2. **Preencha o `.env`** em `/opt/porganization` a partir de `deploy/.env.example` (`chmod 600`):
-   `DB_PASSWORD` (senha forte nova), `AUTH_JWT_PRIVATE_KEY` (entre aspas simples, numa linha só),
-   `TRAEFIK_NETWORK` e `TRAEFIK_CERTRESOLVER` (seção 5), `FRONTEND_ORIGIN`, `APP_URL` e o SMTP
-   (`MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`).
+3. **Preencha o `.env`** em `/opt/porganization` a partir de `deploy/.env.example` (`chmod 600`):
+   - `DB_PASSWORD` (senha forte nova) e `AUTH_JWT_PRIVATE_KEY` (entre aspas simples, numa linha só);
+   - `TRAEFIK_NETWORK` e `TRAEFIK_CERTRESOLVER` (seção 5), `FRONTEND_ORIGIN` e `APP_URL`;
+   - SMTP: `MAIL_HOST` e `MAIL_PORT`;
+   - `MAIL_USERNAME`, `MAIL_PASSWORD` e `MAIL_FROM` são obrigatórios: o SMTP da API sempre autentica,
+     e sem eles o cadastro responde 202, mas o e-mail de confirmação não sai.
 
-3. **Suba o stack** com o compose da VPS e espere a API ficar healthy:
+4. **Suba o stack** com o compose da VPS e espere a API ficar healthy. A imagem fica no GitHub
+   Container Registry: antes do pull, entre no `ghcr.io` com o seu usuário do GitHub e um token
+   com o escopo `read:packages` (o comando pede o token; não o grave em arquivo do repositório):
 
    ```bash
    cd /opt/porganization
+   docker login ghcr.io -u <seu-usuario-do-github>
    docker compose pull
    docker compose up -d --wait
    docker compose ps
@@ -189,13 +206,21 @@ em 127.0.0.1) e derruba tudo no fim, inclusive os volumes.
 
    Confira `https://porg-api.lynxpdv.cloud/api/health` (deve responder `UP`).
 
-4. **Crie a conta pelo app**, na tela de cadastro, com o seu e-mail e uma senha nova.
+5. **Crie a conta pelo app**, na tela de cadastro, com o seu e-mail e uma senha nova.
 
-5. **Confirme a conta pelo link do e-mail.** Se o SMTP não funcionar no primeiro dia, confirme
-   direto no banco com o script do repositório (ele não imprime hash nem token):
+6. **Confirme a conta pelo link do e-mail.** Se o e-mail não chegar, veja o log da API e procure
+   a mensagem "Falha ao enviar e-mail de cadastro":
 
    ```bash
-   bash deploy/confirmar-conta.sh <seu-email>
+   cd /opt/porganization
+   docker compose logs porg-api | grep "Falha ao enviar"
+   ```
+
+   Enquanto o SMTP não funciona, confirme direto no banco com o script copiado no passo 1
+   (ele não imprime hash nem token):
+
+   ```bash
+   bash /opt/porganization/confirmar-conta.sh <seu-email>
    ```
 
    Ele sai 0 se confirmou ou se a conta já estava confirmada, e sai diferente de 0 se não existe
