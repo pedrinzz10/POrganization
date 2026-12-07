@@ -1,5 +1,9 @@
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  TestRequest,
+} from '@angular/common/http/testing';
 import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
@@ -583,5 +587,189 @@ describe('AuthService (sessão pela API)', () => {
       expect(service.accessToken()).toBeNull();
       expect(foiParaLogin()).toBe(true);
     });
+  });
+
+  describe('revisão: renovação que termina depois do logout (CA6)', () => {
+    /** Toda gravação de porg-session a partir daqui; o espião é solto no fim do teste. */
+    function vigiarGravacoes() {
+      const setItem = vi.spyOn(Storage.prototype, 'setItem');
+      onTestFinished(() => setItem.mockRestore());
+      return () => setItem.mock.calls.filter(([chave]) => chave === CHAVE);
+    }
+
+    /** Sessão perto de expirar e um POST /api/auth/refresh ainda sem resposta. */
+    async function renovacaoPendente() {
+      salvar(sessao('access-velho', 'refresh-velho', 30_000));
+      const service = await criarServico();
+      semRejeicaoSolta(service.freshAccessToken());
+      await esperar();
+      const refresh = httpMock.expectOne(REFRESH);
+      expect(refresh.request.body).toEqual({ refreshToken: 'refresh-velho' });
+      return { service, refresh };
+    }
+
+    async function sairNestaAba(service: AuthService) {
+      const sair = semRejeicaoSolta(service.signOut());
+      await esperar();
+      responderLogoutSePedido(httpMock);
+      await sair;
+    }
+
+    function sairEmOutraAba() {
+      const antiga = localStorage.getItem(CHAVE);
+      localStorage.removeItem(CHAVE);
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: CHAVE,
+          oldValue: antiga,
+          newValue: null,
+          storageArea: localStorage,
+        }),
+      );
+    }
+
+    /** A API responde o refresh com um par novo depois que a sessão já acabou. */
+    async function responderRefreshAtrasado(refresh: TestRequest) {
+      refresh.flush(respostaDaApi('access-novo', 'refresh-novo'));
+      await esperar();
+      // Descartar o par novo pode (ou não) avisar a API com o refresh-novo
+      responderLogoutSePedido(httpMock);
+      await esperar();
+    }
+
+    const comESemLocks = [
+      { modo: 'sem navigator.locks', preparar: () => definirLocks(undefined) },
+      { modo: 'com navigator.locks', preparar: () => void instalarLocks() },
+    ];
+
+    // V05 revisão, achado 2 (CA6)
+    it.each(comESemLocks)(
+      'signOut nesta aba ($modo): o refresh que responde depois não grava sessão nem desfaz o logout',
+      async ({ preparar }) => {
+        preparar();
+        const { service, refresh } = await renovacaoPendente();
+
+        await sairNestaAba(service);
+        expect(localStorage.getItem(CHAVE)).toBeNull();
+        expect(service.isAuthenticated()).toBe(false);
+        const gravacoes = vigiarGravacoes();
+
+        await responderRefreshAtrasado(refresh);
+
+        expect(gravacoes()).toEqual([]);
+        expect(localStorage.getItem(CHAVE)).toBeNull();
+        expect(service.isAuthenticated()).toBe(false);
+        expect(service.accessToken()).toBeNull();
+      },
+    );
+
+    // V05 revisão, achado 2 (CA6 e CA8)
+    it.each(comESemLocks)(
+      'logout em outra aba ($modo): o refresh que responde depois não grava sessão nem desfaz o logout',
+      async ({ preparar }) => {
+        preparar();
+        const { service, refresh } = await renovacaoPendente();
+
+        sairEmOutraAba();
+        await esperar();
+        expect(service.isAuthenticated()).toBe(false);
+        const gravacoes = vigiarGravacoes();
+
+        await responderRefreshAtrasado(refresh);
+
+        expect(gravacoes()).toEqual([]);
+        expect(localStorage.getItem(CHAVE)).toBeNull();
+        expect(service.isAuthenticated()).toBe(false);
+        expect(service.accessToken()).toBeNull();
+      },
+    );
+  });
+
+  describe('revisão: signOut não espera a API (CA6)', () => {
+    // V05 revisão, achado 3 (CA6)
+    it('com o POST /api/auth/logout sem resposta, a sessão já foi apagada e o app já foi para /login', async () => {
+      salvar(sessao('access-atual', 'refresh-atual', 10 * 60_000));
+      const service = await criarServico();
+
+      const sair = semRejeicaoSolta(service.signOut());
+      await esperar();
+
+      // O POST continua saindo, com o refresh token
+      const logout = httpMock.expectOne(LOGOUT);
+      expect(logout.request.body).toEqual({ refreshToken: 'refresh-atual' });
+      // ...mas a tela não fica esperando a API responder
+      expect(localStorage.getItem(CHAVE)).toBeNull();
+      expect(service.isAuthenticated()).toBe(false);
+      expect(foiParaLogin()).toBe(true);
+
+      logout.flush(null, { status: 204, statusText: 'No Content' });
+      await sair;
+    });
+  });
+
+  describe('revisão: porg-session corrompida', () => {
+    const semCampo = (campo: keyof SessaoSalva) => {
+      const s: Partial<SessaoSalva> = sessao('access-x', 'refresh-x', QUINZE_MIN);
+      delete s[campo];
+      return JSON.stringify(s);
+    };
+
+    const corrompidas = [
+      { caso: 'JSON inválido', valor: '{' },
+      { caso: 'JSON sem os campos', valor: '{}' },
+      { caso: 'sem accessToken', valor: semCampo('accessToken') },
+      { caso: 'sem refreshToken', valor: semCampo('refreshToken') },
+      { caso: 'sem expiresAt', valor: semCampo('expiresAt') },
+    ];
+
+    // V05 revisão, achado 5
+    it.each(corrompidas)(
+      'ao abrir o app com $caso: não lança, começa deslogado e remove a chave',
+      async ({ valor }) => {
+        localStorage.setItem(CHAVE, valor);
+
+        expect(() => TestBed.inject(AuthService)).not.toThrow();
+        const service = await criarServico();
+
+        expect(service.isAuthenticated()).toBe(false);
+        expect(service.user()).toBeNull();
+        expect(service.accessToken()).toBeNull();
+        expect(localStorage.getItem(CHAVE)).toBeNull();
+      },
+    );
+
+    // V05 revisão, achado 5
+    it.each(corrompidas)(
+      'evento storage com $caso: não lança, desloga e remove a chave',
+      async ({ valor }) => {
+        salvar(sessao('access-atual', 'refresh-atual', 10 * 60_000));
+        const service = await criarServico();
+        expect(service.isAuthenticated()).toBe(true);
+        // Exceção num listener não sobe pelo dispatchEvent: o jsdom a manda para o evento error
+        const erros: unknown[] = [];
+        const coletar = (e: ErrorEvent) => erros.push(e.error ?? e.message);
+        window.addEventListener('error', coletar);
+        onTestFinished(() => window.removeEventListener('error', coletar));
+
+        const antiga = localStorage.getItem(CHAVE);
+        localStorage.setItem(CHAVE, valor);
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: CHAVE,
+            oldValue: antiga,
+            newValue: valor,
+            storageArea: localStorage,
+          }),
+        );
+        await esperar();
+        responderLogoutSePedido(httpMock);
+        await esperar();
+
+        expect(erros).toEqual([]);
+        expect(service.isAuthenticated()).toBe(false);
+        expect(service.accessToken()).toBeNull();
+        expect(localStorage.getItem(CHAVE)).toBeNull();
+      },
+    );
   });
 });
