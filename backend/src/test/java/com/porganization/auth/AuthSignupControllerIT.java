@@ -22,11 +22,17 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
@@ -70,7 +76,15 @@ class AuthSignupControllerIT extends IntegrationTest {
             "sigilo@x.com",
             "reenvio@x.com",
             "reenvio-ref@x.com",
-            "nao-existe@x.com");
+            "nao-existe@x.com",
+            "concorrente-0@x.com",
+            "concorrente-1@x.com",
+            "concorrente-2@x.com",
+            "concorrente-3@x.com",
+            "concorrente-4@x.com",
+            "utf8-novo@x.com",
+            "utf8-existente@x.com",
+            "utf8-72@x.com");
 
     // SMTP de mentira na porta 3025, sem autenticação nem TLS (mesmo padrão do EmailChannelIT)
     @RegisterExtension
@@ -431,6 +445,148 @@ class AuthSignupControllerIT extends IntegrationTest {
 
         assertThat(corpoInexistente).isEqualTo(corpoExistente);
         assertThat(smtp.getReceivedMessages()).isEmpty();
+    }
+
+    // V02 (revisão bloqueante 1): confirmação concorrente do mesmo token aceita exatamente uma chamada
+    @Test
+    void confirmacaoConcorrenteComMesmoTokenAceitaApenasUmaChamada() throws Exception {
+        int rodadas = 5;
+        int chamadas = 8;
+        record RespostaConfirmacao(int status, String contentType, String body) {
+        }
+
+        ExecutorService pool = Executors.newFixedThreadPool(chamadas);
+        try {
+            for (int rodada = 0; rodada < rodadas; rodada++) {
+                String email = "concorrente-" + rodada + "@x.com";
+                smtp.purgeEmailFromAllMailboxes();
+
+                mockMvc.perform(post("/api/auth/signup")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(jsonSignup(email, "senha1234")))
+                        .andExpect(status().isAccepted());
+
+                MimeMessage[] recebidas = smtp.getReceivedMessages();
+                assertThat(recebidas).hasSize(1);
+                String token = extrairTokenDoLink(extrairCorpo(recebidas[0]));
+                String payload = jsonToken(token);
+
+                CountDownLatch prontas = new CountDownLatch(chamadas);
+                CountDownLatch largada = new CountDownLatch(1);
+                List<Future<RespostaConfirmacao>> futuros = new ArrayList<>();
+
+                for (int i = 0; i < chamadas; i++) {
+                    futuros.add(pool.submit(() -> {
+                        prontas.countDown();
+                        assertThat(largada.await(5, TimeUnit.SECONDS)).isTrue();
+                        MvcResult result = mockMvc.perform(post("/api/auth/confirm")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(payload))
+                                .andReturn();
+                        return new RespostaConfirmacao(
+                                result.getResponse().getStatus(),
+                                result.getResponse().getContentType(),
+                                result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+                    }));
+                }
+
+                assertThat(prontas.await(5, TimeUnit.SECONDS)).isTrue();
+                largada.countDown();
+
+                List<RespostaConfirmacao> respostas = new ArrayList<>();
+                for (Future<RespostaConfirmacao> futuro : futuros) {
+                    respostas.add(futuro.get(15, TimeUnit.SECONDS));
+                }
+
+                List<RespostaConfirmacao> sucessos = respostas.stream()
+                        .filter(r -> r.status() == 204)
+                        .toList();
+                List<RespostaConfirmacao> recusas = respostas.stream()
+                        .filter(r -> r.status() == 400)
+                        .toList();
+
+                assertThat(sucessos)
+                        .as("rodada %d: exatamente 1 chamada deve responder 204 (status obtidos: %s)",
+                                rodada, respostas.stream().map(RespostaConfirmacao::status).toList())
+                        .hasSize(1);
+                assertThat(recusas)
+                        .as("rodada %d: as outras %d chamadas devem responder 400", rodada, chamadas - 1)
+                        .hasSize(chamadas - 1)
+                        .allSatisfy(recusa -> {
+                            assertThat(recusa.contentType())
+                                    .isNotNull()
+                                    .contains(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+                            assertThat(recusa.body()).contains("Link inválido ou expirado.");
+                        });
+                assertThat(buscarUsuario(email).get("email_confirmed_at")).isNotNull();
+            }
+        } finally {
+            pool.shutdownNow();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    // V02 (revisão bloqueante 2): senha com mais de 72 bytes UTF-8 (<= 72 chars) responde 400 igual para novo e existente
+    @Test
+    void signupComSenhaAcimaDe72BytesUtf8Responde400IgualParaNovoEExistente() throws Exception {
+        String senha75Bytes = "á".repeat(37) + "1";
+        assertThat(senha75Bytes.length()).isEqualTo(38);
+        assertThat(senha75Bytes.getBytes(StandardCharsets.UTF_8)).hasSize(75);
+
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonSignup("utf8-existente@x.com", "senha1234")))
+                .andExpect(status().isAccepted());
+        smtp.purgeEmailFromAllMailboxes();
+
+        MvcResult resultadoNovo = mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonSignup("utf8-novo@x.com", senha75Bytes)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.title").value("Requisição inválida"))
+                .andExpect(jsonPath("$.errors[*].field").value(hasItem("password")))
+                .andReturn();
+        assertMensagemDoCampoEmPortugues(resultadoNovo, "password");
+
+        MvcResult resultadoExistente = mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonSignup("utf8-existente@x.com", senha75Bytes)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.title").value("Requisição inválida"))
+                .andExpect(jsonPath("$.errors[*].field").value(hasItem("password")))
+                .andReturn();
+        assertMensagemDoCampoEmPortugues(resultadoExistente, "password");
+
+        String corpoNovo = resultadoNovo.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String corpoExistente = resultadoExistente.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(corpoExistente)
+                .as("resposta 400 deve ser idêntica para e-mail novo e já cadastrado (sem oráculo de conta)")
+                .isEqualTo(corpoNovo);
+
+        Integer novos = jdbc.queryForObject(
+                "select count(*) from app_users where lower(email) = 'utf8-novo@x.com'", Integer.class);
+        assertThat(novos).isZero();
+        assertThat(smtp.getReceivedMessages()).isEmpty();
+    }
+
+    // V02 (revisão bloqueante 2 - borda): senha de exatamente 72 bytes UTF-8 com acentos e número é aceita
+    @Test
+    void signupComSenhaDeExatamente72BytesUtf8ComAcentosENumeroEAceita() throws Exception {
+        String senha72Bytes = "á".repeat(35) + "a1";
+        assertThat(senha72Bytes.getBytes(StandardCharsets.UTF_8)).hasSize(72);
+
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonSignup("utf8-72@x.com", senha72Bytes)))
+                .andExpect(status().isAccepted());
+
+        Map<String, Object> usuario = buscarUsuario("utf8-72@x.com");
+        String hash = (String) usuario.get("password_hash");
+        assertThat(hash).startsWith("$2");
+        assertThat(passwordEncoder.matches(senha72Bytes, hash)).isTrue();
+        assertThat(smtp.getReceivedMessages()).hasSize(1);
     }
 
     private void limparUsuariosDeTeste() {
