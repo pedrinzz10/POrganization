@@ -3194,7 +3194,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "scripts/test-backup.sh"
     ],
     "dependencias": [],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "porg-backup.sh gera o dump, cria um snapshot restic e aplica a retenção; sai com erro se o pg_dump falhar (set -euo pipefail), sem criar snapshot vazio." },
       { "id": "CA2", "descricao": "porg-restore-check.sh restaura o último snapshot num Postgres temporário e confirma que as tabelas têm as mesmas contagens do banco de origem." },
