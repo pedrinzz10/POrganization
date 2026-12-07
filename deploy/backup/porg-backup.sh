@@ -2,13 +2,17 @@
 # Backup diário do banco do POrganization: pg_dump -Fc + restic (fora da VPS).
 # Variáveis (vêm de /etc/porganization/backup.env): RESTIC_REPOSITORY, RESTIC_PASSWORD,
 # e opcionais BACKUP_DIR, POSTGRES_CONTAINER, POSTGRES_USER, POSTGRES_DB.
+# Sem POSTGRES_USER/POSTGRES_DB, o pg_dump usa os do próprio container (expandidos dentro dele),
+# como o deploy/confirmar-conta.sh; definidos no ambiente, eles valem no lugar.
 set -euo pipefail
 umask 077
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/porganization}"
 POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-porg-postgres}"
-POSTGRES_USER="${POSTGRES_USER:-postgres}"
-POSTGRES_DB="${POSTGRES_DB:-postgres}"
+# Só passa para o container o que foi definido aqui; o resto vem do ambiente do container
+PG_ENV=()
+[ -n "${POSTGRES_USER:-}" ] && PG_ENV+=(-e "POSTGRES_USER=$POSTGRES_USER")
+[ -n "${POSTGRES_DB:-}" ] && PG_ENV+=(-e "POSTGRES_DB=$POSTGRES_DB")
 : "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY não definido}"
 : "${RESTIC_PASSWORD:?RESTIC_PASSWORD não definido}"
 export RESTIC_REPOSITORY RESTIC_PASSWORD
@@ -20,8 +24,8 @@ dump="$BACKUP_DIR/porg-$stamp.dump"
 parcial="$dump.parcial"
 trap 'rm -f "$parcial"' EXIT
 
-echo "gerando dump de $POSTGRES_DB em $POSTGRES_CONTAINER"
-docker exec "$POSTGRES_CONTAINER" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > "$parcial"
+echo "gerando dump do banco de $POSTGRES_CONTAINER"
+docker exec ${PG_ENV[@]+"${PG_ENV[@]}"} "$POSTGRES_CONTAINER"   sh -c 'pg_dump -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}" -Fc' > "$parcial"
 [ -s "$parcial" ] || { echo "dump vazio" >&2; exit 1; }
 chmod 600 "$parcial"
 mv "$parcial" "$dump"

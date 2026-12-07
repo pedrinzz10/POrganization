@@ -35,6 +35,9 @@ conferência: só siga para o próximo com a conferência certa.
    são a URL de produção do app na Vercel e o `GOOGLE_REDIRECT_URI` é
    `https://porg-api.lynxpdv.cloud/api/integrations/google/callback`.
 
+   Do backup (seção 6), instale as unidades e ative o `porg-backup.timer` agora, mas **não** rode o
+   `porg-backup.service` ainda: o `porg-postgres` só sobe em T0, e a primeira execução fica para T+30.
+
    Conferência, na VPS (mostra só os nomes, nunca os valores):
 
    ```bash
@@ -73,17 +76,16 @@ conferência: só siga para o próximo com a conferência certa.
 ## T-30: dry-run num Preview da Vercel
 
 A Vercel gera um Preview para o PR da `etapa-9-vps`, já com o `environment.ts` apontando para
-`https://porg-api.lynxpdv.cloud/api`. A API só aceita, no CORS, a origem do `FRONTEND_ORIGIN` (a URL
-de produção do app), então o Preview **não** consegue usar a API: o dry-run confere o build e o
-apontamento, não o login. Não acrescente a URL do Preview ao `FRONTEND_ORIGIN`.
+`https://porg-api.lynxpdv.cloud/api`. A API ainda não está no ar (até T0 o Traefik serve um
+certificado não confiável para `porg-api`), e depois dela o CORS só vai aceitar a origem do
+`FRONTEND_ORIGIN` (a URL de produção do app). Por isso o dry-run não testa login nem chamada à API;
+não acrescente a URL do Preview ao `FRONTEND_ORIGIN`.
 
-O dry-run confere:
+O dry-run confere só:
 
 - o build do Preview terminou sem erro (painel da Vercel ou o check `Vercel` do PR);
-- o app abre e o rewrite de SPA funciona numa rota interna;
-- o bundle chama `porg-api.lynxpdv.cloud`, e não mais a API antiga;
-- a tela de login aparece; a chamada à API, vista no DevTools (aba *Network*), vai para
-  `porg-api.lynxpdv.cloud` e é recusada pelo CORS, como esperado.
+- o rewrite de SPA funciona numa rota interna;
+- o bundle tem a URL nova da API, `porg-api.lynxpdv.cloud`.
 
 ```bash
 PREVIEW=https://<url-do-preview>.vercel.app
@@ -172,16 +174,23 @@ curl -s "$PREVIEW/$MAIN_JS" | grep -o 'porg-api.lynxpdv.cloud' | head -n 1
    docker compose logs --since 30m porg-api | grep "Falha no job agendado"
    ```
 
-3. **Backup:** rode o backup na hora, sem esperar o timer.
+3. **Backup:** rode a primeira execução na hora, sem esperar o timer, numa sessão de **root** (o
+   usuário `deploy` não tem senha para o `sudo`):
 
    ```bash
-   sudo systemctl start porg-backup.service
+   # como root na VPS
+   systemctl start porg-backup.service
    journalctl -u porg-backup.service -n 20 --no-pager   # termina sem erro, com o snapshot enviado
    ```
 
 4. **Lynx PDV** continua no ar (o `smoke-prod.sh` já confere `https://api.lynxpdv.cloud`).
 
-Depois disso, mude o status da V12 para `concluida` no `PLANO_IMPLEMENTACAO.md`.
+Depois disso, mude o status da V12 para `concluida` no `PLANO_IMPLEMENTACAO.md` e regenere o
+`specs.json`:
+
+```bash
+python scripts/build_specs.py
+```
 
 ## Voltar atrás
 
@@ -192,8 +201,14 @@ significa voltar para a versão anterior **na VPS** e **na Vercel**.
   anterior está no histórico do Actions (a tag `sha-<commit>` do deploy de antes, no log do job
   `deploy`).
 
+  Antes, entre no `ghcr.io` com o seu usuário do GitHub e um token com o escopo `read:packages` (o
+  comando pede o token; não o grave em arquivo). O login que o deploy automático deixa na VPS usa o
+  token do próprio job do Actions, que expira quando o job termina, então o `pull` da tag anterior
+  falharia sem um login novo.
+
   ```bash
   cd /opt/porganization
+  docker login ghcr.io -u <seu-usuario-do-github>
   cat .current_tag                           # tag em uso agora
   bash ./deploy.sh <tag anterior>            # ex.: sha-1a2b3c4
   cat .current_tag                           # agora mostra a tag anterior

@@ -131,6 +131,11 @@ AWS_ACCESS_KEY_ID=<access-key-do-r2>
 AWS_SECRET_ACCESS_KEY=<secret-do-r2>
 ```
 
+   `POSTGRES_USER` e `POSTGRES_DB` são opcionais: sem eles, o backup e o restore check usam o
+   usuário e o banco do próprio container `porg-postgres` (os do compose, `DB_USER` e `DB_NAME`).
+   Só acrescente as duas linhas se quiser outro usuário ou banco. `POSTGRES_CONTAINER` e
+   `BACKUP_DIR` também são opcionais (padrões `porg-postgres` e `/var/backups/porganization`).
+
 3. Instale `restic`, rode `restic init` uma vez com essas variáveis e instale as unidades:
 
 ```bash
@@ -140,6 +145,9 @@ cp deploy/backup/porg-backup.{service,timer} /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now porg-backup.timer
 systemctl start porg-backup.service && journalctl -u porg-backup.service
 ```
+
+   O `systemctl start` só funciona com o `porg-postgres` no ar. Antes da primeira subida (seção 8),
+   instale e ative o timer e deixe a primeira execução para depois dela.
 
 O script faz `pg_dump -Fc` de dentro do container `porg-postgres`, envia ao restic, mantém
 7 diários, 4 semanais e 6 mensais e guarda só 2 dias de cópia local em `/var/backups/porganization`.

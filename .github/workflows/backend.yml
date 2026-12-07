@@ -57,7 +57,7 @@ jobs:
           path: backend/target/surefire-reports/
           retention-days: 7
 
-  # B11: a imagem que o Render usa sobe com o perfil prod e responde /api/health
+  # A imagem de produção (a que sobe na VPS) inicia com o perfil prod e responde /api/health
   docker:
     needs: mudancas
     if: needs.mudancas.outputs.backend == 'true'
