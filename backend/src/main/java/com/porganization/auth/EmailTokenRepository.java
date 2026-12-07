@@ -17,12 +17,12 @@ public interface EmailTokenRepository extends JpaRepository<EmailToken, UUID> {
     @Query("update EmailToken t set t.usedAt = :now where t.id = :id and t.usedAt is null and t.expiresAt > :now")
     int markUsedIfValid(@Param("id") UUID id, @Param("now") Instant now);
 
-    /** Invalida os tokens livres do usuário criados antes do informado; em empate de created_at os dois ficam válidos. */
     /** Marca como usados todos os tokens livres do usuário com o propósito informado. */
     @Modifying(flushAutomatically = true)
     @Query("update EmailToken t set t.usedAt = :now where t.userId = :userId and t.purpose = :purpose and t.usedAt is null")
     int markAllUsed(@Param("userId") UUID userId, @Param("purpose") String purpose, @Param("now") Instant now);
 
+    /** Invalida os tokens livres do usuário criados antes do informado; em empate de created_at os dois ficam válidos. */
     @Modifying
     @Query("""
             update EmailToken t set t.usedAt = :now
