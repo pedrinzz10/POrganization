@@ -3,7 +3,6 @@ package com.porganization.auth;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -82,6 +81,6 @@ public class LoginAttemptLimiter {
     }
 
     private static String normalize(String email) {
-        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        return email == null ? "" : Emails.normalize(email);
     }
 }
