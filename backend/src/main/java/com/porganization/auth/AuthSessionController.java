@@ -17,9 +17,17 @@ public class AuthSessionController {
 
     public record LoginRequest(@NotBlank(message = "Informe o e-mail.") String email,
             @NotBlank(message = "Informe a senha.") String password) {
+        @Override
+        public String toString() {
+            return "LoginRequest[email=" + email + ", password=***]";
+        }
     }
 
     public record RefreshRequest(@NotBlank(message = "Informe o refresh token.") String refreshToken) {
+        @Override
+        public String toString() {
+            return "RefreshRequest[refreshToken=***]";
+        }
     }
 
     private final SessionService sessions;

@@ -22,6 +22,10 @@ public class RefreshTokenService {
 
     /** Token em claro (devolvido ao cliente uma única vez) e o usuário dono dele. */
     public record Issued(UUID userId, String token) {
+        @Override
+        public String toString() {
+            return "Issued[userId=" + userId + ", token=***]";
+        }
     }
 
     private final RefreshTokenRepository repository;
@@ -36,7 +40,7 @@ public class RefreshTokenService {
     /** Abre uma sessão nova (família nova) para o usuário. */
     @Transactional
     public String issue(UUID userId) {
-        return create(userId, UUID.randomUUID()).token();
+        return create(UUID.randomUUID(), userId, UUID.randomUUID());
     }
 
     /**
@@ -52,34 +56,34 @@ public class RefreshTokenService {
         RefreshToken current = found.get();
         Instant now = clock.instant();
         if (current.getRevokedAt() != null) {
-            revokeFamily(current.getFamilyId(), now);
+            repository.revokeActiveByFamilyId(current.getFamilyId(), now);
             return Optional.empty();
         }
         if (!now.isBefore(current.getExpiresAt())) {
             return Optional.empty();
         }
-        Created next = create(current.getUserId(), current.getFamilyId());
-        current.revoke(now, next.id());
-        repository.save(current);
-        return Optional.of(new Issued(current.getUserId(), next.token()));
+        // UPDATE condicional: só uma renovação concorrente consegue revogar o token antigo
+        UUID nextId = UUID.randomUUID();
+        if (repository.revokeIfActive(current.getId(), now, nextId) != 1) {
+            repository.revokeActiveByFamilyId(current.getFamilyId(), now);
+            return Optional.empty();
+        }
+        String token = create(nextId, current.getUserId(), current.getFamilyId());
+        return Optional.of(new Issued(current.getUserId(), token));
     }
 
     /** Encerra a sessão: revoga a família do token. Token desconhecido é ignorado. */
     @Transactional
     public void revoke(String rawToken) {
-        find(rawToken).ifPresent(t -> revokeFamily(t.getFamilyId(), clock.instant()));
+        find(rawToken).ifPresent(t -> repository.revokeActiveByFamilyId(t.getFamilyId(), clock.instant()));
     }
 
-    private record Created(UUID id, String token) {
-    }
-
-    private Created create(UUID userId, UUID familyId) {
+    private String create(UUID id, UUID userId, UUID familyId) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        UUID id = UUID.randomUUID();
         repository.save(new RefreshToken(id, userId, familyId, hash(token), clock.instant().plus(TTL)));
-        return new Created(id, token);
+        return token;
     }
 
     private Optional<RefreshToken> find(String rawToken) {
@@ -87,15 +91,6 @@ public class RefreshTokenService {
             return Optional.empty();
         }
         return repository.findByTokenHash(hash(rawToken));
-    }
-
-    private void revokeFamily(UUID familyId, Instant now) {
-        repository.findByFamilyId(familyId).stream()
-                .filter(t -> t.getRevokedAt() == null)
-                .forEach(t -> {
-                    t.revoke(now, t.getReplacedBy());
-                    repository.save(t);
-                });
     }
 
     // SHA-256 do token em claro, em hex minúsculo
