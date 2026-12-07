@@ -28,34 +28,35 @@ public class PasswordResetService {
     private final RefreshTokenRepository refreshTokens;
     private final AuthMailer mailer;
     private final PasswordResetLimiter limiter;
+    private final LoginAttemptLimiter loginLimiter;
     private final PasswordEncoder passwordEncoder;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     public PasswordResetService(AppUserRepository users, EmailTokenService tokens,
             RefreshTokenRepository refreshTokens, AuthMailer mailer, PasswordResetLimiter limiter,
-            PasswordEncoder passwordEncoder, TransactionTemplate tx, Clock clock) {
+            LoginAttemptLimiter loginLimiter, PasswordEncoder passwordEncoder, TransactionTemplate tx,
+            Clock clock) {
         this.users = users;
         this.tokens = tokens;
         this.refreshTokens = refreshTokens;
         this.mailer = mailer;
         this.limiter = limiter;
+        this.loginLimiter = loginLimiter;
         this.passwordEncoder = passwordEncoder;
         this.tx = tx;
         this.clock = clock;
     }
 
-    /** Envia o link de redefinição se a conta existe e o endereço ainda cabe no limite por hora. */
+    /** Envia o link de redefinição se a conta existe e ainda cabe no limite por hora. */
     public void forgot(String rawEmail) {
         if (!looksLikeEmail(rawEmail)) {
             return;
         }
         String email = rawEmail.trim().toLowerCase(Locale.ROOT);
-        if (!limiter.tryAcquire(email)) {
-            return;
-        }
         Optional<AppUser> user = users.findByEmailIgnoreCase(email);
-        if (user.isEmpty()) {
+        // O limite é por conta: e-mail sem conta não entra no limitador
+        if (user.isEmpty() || !limiter.tryAcquire(user.get().getId())) {
             return;
         }
         UUID userId = user.get().getId();
@@ -68,11 +69,16 @@ public class PasswordResetService {
 
     /**
      * Troca a senha com um token RESET_PASSWORD válido. O bcrypt é calculado fora da transação;
-     * dentro dela, só quem consome o token grava o hash, confirma o e-mail e revoga as sessões.
+     * dentro dela, só quem consome o token grava o hash, confirma o e-mail, invalida os outros
+     * links de redefinição e revoga as sessões. Depois, libera o bloqueio de login do e-mail.
      */
     public void reset(String token, String password) {
+        // Filtro barato antes do bcrypt; quem decide a disputa continua sendo o consumo atômico
+        if (!tokens.isUsable(token, EmailToken.RESET_PASSWORD, clock.instant())) {
+            throw new InvalidRequestException("token", INVALID_LINK);
+        }
         String hash = passwordEncoder.encode(password);
-        tx.executeWithoutResult(status -> {
+        String email = tx.execute(status -> {
             Instant now = clock.instant();
             UUID userId = tokens.consume(token, EmailToken.RESET_PASSWORD, now);
             AppUser user = users.findById(userId)
@@ -81,8 +87,11 @@ public class PasswordResetService {
             if (user.getEmailConfirmedAt() == null) {
                 user.confirmEmail(now);
             }
+            tokens.invalidateAll(userId, EmailToken.RESET_PASSWORD, now);
             refreshTokens.revokeActiveByUserId(userId, now);
+            return user.getEmail();
         });
+        loginLimiter.recordSuccess(email, null);
     }
 
     // Falha de SMTP não pode mudar a resposta (anti-enumeração); o log não leva token nem senha

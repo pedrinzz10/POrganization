@@ -76,6 +76,21 @@ public class EmailTokenService {
         user.confirmEmail(now);
     }
 
+    /** Filtro barato antes do bcrypt: o token existe, tem o propósito, está livre e não venceu. */
+    @Transactional(readOnly = true)
+    public boolean isUsable(String token, String purpose, Instant now) {
+        return tokens.findByTokenHash(hash(token))
+                .filter(t -> purpose.equals(t.getPurpose()))
+                .filter(t -> t.getUsedAt() == null && t.getExpiresAt().isAfter(now))
+                .isPresent();
+    }
+
+    /** Invalida todos os tokens livres do usuário com o propósito informado. */
+    @Transactional
+    public void invalidateAll(UUID userId, String purpose, Instant now) {
+        tokens.markAllUsed(userId, purpose, now);
+    }
+
     /**
      * Consome o token de forma atômica (UPDATE condicional) e devolve o dono. Quem perder a
      * disputa, ou usar token inexistente, de outro propósito, usado ou expirado, recebe o mesmo 400.
