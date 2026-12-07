@@ -3087,7 +3087,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
     ],
     "dependencias": ["V04", "V05"],
     "conceito_angular": "withComponentInputBinding: o parâmetro ?token= da URL chega direto num input() do componente, sem injetar ActivatedRoute.",
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "/confirmar-email?token=X chama POST /api/auth/confirm com X; 204 mostra 'E-mail confirmado' com botão para /login; 400 mostra 'Link inválido ou expirado' e um campo para reenviar a confirmação." },
       { "id": "CA2", "descricao": "/esqueci-senha envia o e-mail para POST /api/auth/forgot e mostra sempre 'Se houver uma conta com este e-mail, enviamos um link.'" },
