@@ -18,7 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * Base dos testes de integração: contexto completo, MockMvc e Postgres do Testcontainers
  * com todas as migrações aplicadas. Todas as subclasses compartilham o mesmo contexto
  * (e o mesmo container), então só o primeiro teste paga o custo de subir.
- * O JWT é validado contra o JWKS local do TestJwks, no lugar do Supabase.
+ * A API usa a chave de teste do TestJwks (AUTH_JWT_PRIVATE_KEY) para emitir e validar o JWT.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -49,9 +49,9 @@ public abstract class IntegrationTest {
     }
 
     @DynamicPropertySource
-    static void supabaseAuth(DynamicPropertyRegistry registry) {
-        registry.add("SUPABASE_JWKS_URI", TestJwks::jwksUri);
-        registry.add("SUPABASE_ISSUER", () -> TestJwks.ISSUER);
+    static void authKey(DynamicPropertyRegistry registry) {
+        registry.add("AUTH_JWT_PRIVATE_KEY", TestJwks::privateKeyJson);
+        registry.add("AUTH_ISSUER", () -> TestJwks.ISSUER);
         registry.add("FRONTEND_ORIGIN", () -> FRONTEND_ORIGIN);
         registry.add("CRON_SECRET", () -> CRON_SECRET);
         // Jobs agendados não rodam nos testes; os testes chamam o job direto quando precisam

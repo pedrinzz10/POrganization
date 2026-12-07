@@ -101,8 +101,8 @@ O backend lê variáveis de ambiente. Localmente, o perfil `dev` as carrega do `
 | `DB_URL` | não | JDBC do **session pooler** do Supabase (porta 5432): `jdbc:postgresql://aws-0-<regiao>.pooler.supabase.com:5432/postgres?sslmode=require` |
 | `DB_USER` | não | `postgres.<ref-do-projeto>` |
 | `DB_PASSWORD` | **sim** | senha do banco do Supabase |
-| `SUPABASE_JWKS_URI` | não | `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json` (exige as JWT Signing Keys assimétricas ativas) |
-| `SUPABASE_ISSUER` | não | `https://<ref>.supabase.co/auth/v1` |
+| `AUTH_JWT_PRIVATE_KEY` | **sim** | Chave privada EC P-256 em JWK JSON (uma linha), que assina os tokens de login; gere como no `.env.example` |
+| `AUTH_ISSUER` | não | Endereço público da API, claim `iss` dos tokens (local: `http://localhost:8080`) |
 | `FRONTEND_ORIGIN` | não | origem liberada no CORS; padrão `http://localhost:4200`, várias separadas por vírgula |
 | `CRON_SECRET` | **sim** | segredo do header `X-Cron-Secret` que o cron externo manda para `/internal/**` (lembretes); sem ele, esses endpoints respondem 401 |
 | `INTERNAL_DISPATCH` | não | liga os jobs agendados dentro da API (lembretes, resumos, Google); padrão `false`, `true` só na VPS |
@@ -140,7 +140,7 @@ As regras sobre segredos e o que fazer se algum vazar estão em [`SECURITY.md`](
    - Em *API Keys*, copie a publishable key.
 2. **Render (API)**
    - *New → Blueprint* → este repositório. O [`render.yaml`](render.yaml) cria o serviço `porganization-api` com Docker.
-   - Preencha `DB_URL`, `DB_USER`, `DB_PASSWORD`, `SUPABASE_JWKS_URI`, `SUPABASE_ISSUER` e `FRONTEND_ORIGIN`. O `CRON_SECRET` o Render gera sozinho (copie o valor para o cron abaixo).
+   - Preencha `DB_URL`, `DB_USER`, `DB_PASSWORD`, `AUTH_JWT_PRIVATE_KEY`, `AUTH_ISSUER` e `FRONTEND_ORIGIN`. O `CRON_SECRET` o Render gera sozinho (copie o valor para o cron abaixo).
    - No primeiro deploy, o Flyway cria as tabelas no Supabase.
    - **Cron dos lembretes:** como a API dorme no plano gratuito, um cron externo (ex.: [cron-job.org](https://cron-job.org)) chama a cada 5 minutos
      `POST https://porganization-api.onrender.com/internal/reminders/dispatch` com o header `X-Cron-Secret: <CRON_SECRET>`.

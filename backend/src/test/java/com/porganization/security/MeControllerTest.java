@@ -6,12 +6,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.porganization.auth.JwtService;
 import com.porganization.support.IntegrationTest;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 
 class MeControllerTest extends IntegrationTest {
+
+    @Autowired
+    private JwtService jwtService;
 
     // B04 T2 (CA2)
     @Test
@@ -58,5 +64,17 @@ class MeControllerTest extends IntegrationTest {
     void subQueNaoEhUuidResponde401() throws Exception {
         mockMvc.perform(get("/api/me").with(jwt().jwt(j -> j.subject("nao-e-uuid"))))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // V01 T3 (CA2)
+    @Test
+    void tokenEmitidoPeloJwtServiceResponde200ComOMesmoUserId() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String token = jwtService.issueAccessToken(userId, "pedro@x.com");
+
+        mockMvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(userId.toString()))
+                .andExpect(jsonPath("$.email").value("pedro@x.com"));
     }
 }

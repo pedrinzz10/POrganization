@@ -1,0 +1,10 @@
+package com.porganization.auth;
+
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface EmailTokenRepository extends JpaRepository<EmailToken, UUID> {
+
+    Optional<EmailToken> findByTokenHash(String tokenHash);
+}

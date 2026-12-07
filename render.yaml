@@ -28,11 +28,11 @@ services:
         sync: false
       - key: DB_PASSWORD
         sync: false
-      # https://<ref-do-projeto>.supabase.co/auth/v1/.well-known/jwks.json
-      - key: SUPABASE_JWKS_URI
+      # Chave privada EC P-256 em JWK JSON que assina os tokens de login (ver .env.example)
+      - key: AUTH_JWT_PRIVATE_KEY
         sync: false
-      # https://<ref-do-projeto>.supabase.co/auth/v1
-      - key: SUPABASE_ISSUER
+      # Endereço público da API (claim iss dos tokens), ex.: https://porg-api.lynxpdv.cloud
+      - key: AUTH_ISSUER
         sync: false
       # URL do frontend na Vercel, ex.: https://porganization.vercel.app
       - key: FRONTEND_ORIGIN
