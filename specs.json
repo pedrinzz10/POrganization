@@ -5438,7 +5438,7 @@
         "scripts/check-secrets.sh"
       ],
       "dependencias": [],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
