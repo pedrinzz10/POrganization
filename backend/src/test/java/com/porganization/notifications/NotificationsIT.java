@@ -5,7 +5,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.porganization.finance.recurring.RecurringJob;
+import com.porganization.finance.recurring.ScheduledNoticeService;
+import com.porganization.integrations.google.GoogleImportService;
+import com.porganization.integrations.google.GoogleSyncService;
 import com.porganization.support.IntegrationTest;
+import com.porganization.tasks.TaskReminderDispatcher;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
@@ -28,6 +33,27 @@ public abstract class NotificationsIT extends IntegrationTest {
 
     @Autowired
     protected ReminderRepository reminders;
+
+    @Autowired
+    protected ReminderDispatcher reminderDispatcher;
+
+    @Autowired
+    protected DailyDigestService dailyDigestService;
+
+    @Autowired
+    protected GoogleSyncService googleSyncService;
+
+    @Autowired
+    protected GoogleImportService googleImportService;
+
+    @Autowired
+    protected RecurringJob recurringJob;
+
+    @Autowired
+    protected ScheduledNoticeService scheduledNoticeService;
+
+    @Autowired
+    protected TaskReminderDispatcher taskReminderDispatcher;
 
     protected final UUID userId = UUID.randomUUID();
 
@@ -53,8 +79,13 @@ public abstract class NotificationsIT extends IntegrationTest {
         return reminders.save(new Reminder(userId, UUID.fromString(commitmentId), minutos, EnumSet.copyOf(List.of(canais))));
     }
 
-    protected void cron() throws Exception {
-        mockMvc.perform(post("/internal/reminders/dispatch").header(InternalCronController.SECRET_HEADER, CRON_SECRET))
-                .andExpect(status().isOk());
+    protected void cron() {
+        reminderDispatcher.dispatch();
+        dailyDigestService.run();
+        googleSyncService.retryPending();
+        googleImportService.importAll();
+        recurringJob.run();
+        scheduledNoticeService.run();
+        taskReminderDispatcher.run();
     }
 }

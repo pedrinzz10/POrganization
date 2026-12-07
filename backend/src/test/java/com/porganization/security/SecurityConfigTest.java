@@ -30,15 +30,24 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /** Tokens de verdade, assinados pelo TestJwks e validados pelo JwtDecoder da aplicação. */
+@TestPropertySource(properties = "porganization.cron.secret=" + SecurityConfigTest.LEGACY_CRON_VALUE)
 class SecurityConfigTest extends IntegrationTest {
+
+    static final String LEGACY_CRON_VALUE = "segredo-legado-teste-v12";
+    private static final String LEGACY_CRON_HEADER = "X-" + "Cron-Secret";
 
     private final UUID userId = UUID.randomUUID();
 
     @Autowired(required = false)
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private List<RequestMappingHandlerMapping> handlerMappings;
 
     private ResultActions getMe(String token) throws Exception {
         return mockMvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
@@ -180,6 +189,30 @@ class SecurityConfigTest extends IntegrationTest {
     @Test
     void expoeBeanBCryptPasswordEncoder() {
         assertThat(passwordEncoder).isInstanceOf(BCryptPasswordEncoder.class);
+    }
+
+    // V12 T2 (CA2)
+    @Test
+    void postInternalRemindersDispatchResponde401MesmoComHeaderDeCron() throws Exception {
+        mockMvc.perform(post("/internal/reminders/dispatch").header(LEGACY_CRON_HEADER, LEGACY_CRON_VALUE))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/internal/reminders/dispatch"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // V12 T2 (CA2)
+    @Test
+    void nenhumControllerMapeiaRotaInternal() {
+        List<String> rotasInternal = handlerMappings.stream()
+                .flatMap(mapping -> mapping.getHandlerMethods().keySet().stream())
+                .flatMap(info -> info.getPatternValues().stream())
+                .filter(path -> path.startsWith("/internal"))
+                .sorted()
+                .toList();
+
+        assertThat(rotasInternal)
+                .as("rotas de controllers começando com /internal")
+                .isEmpty();
     }
 
     private static boolean contemTexto(Path path, String needle) {

@@ -1,16 +1,25 @@
 #!/usr/bin/env bash
 # Restaura o último snapshot restic num Postgres descartável e compara as contagens
 # de linhas de cada tabela com o banco de origem. Sai com erro se houver diferença.
+# Variáveis: RESTIC_REPOSITORY, RESTIC_PASSWORD e opcionais POSTGRES_CONTAINER, POSTGRES_USER,
+# POSTGRES_DB. Sem POSTGRES_USER/POSTGRES_DB, usa os do próprio container de origem (lidos de
+# dentro dele, como o deploy/confirmar-conta.sh); definidos no ambiente, eles valem no lugar.
 # Opcional: BEFORE_COMPARE_HOOK (script executado com o nome do container restaurado em $1,
 # depois do pg_restore e antes da comparação; usado nos testes).
 set -euo pipefail
 
 POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-porg-postgres}"
-POSTGRES_USER="${POSTGRES_USER:-postgres}"
-POSTGRES_DB="${POSTGRES_DB:-postgres}"
 : "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY não definido}"
 : "${RESTIC_PASSWORD:?RESTIC_PASSWORD não definido}"
 export RESTIC_REPOSITORY RESTIC_PASSWORD
+
+# Usuário e banco: os do ambiente, se definidos; senão os do container de origem (expandidos lá dentro)
+if [ -z "${POSTGRES_USER:-}" ]; then
+  POSTGRES_USER="$(docker exec "$POSTGRES_CONTAINER" sh -c 'printf "%s" "${POSTGRES_USER:-postgres}"')"
+fi
+if [ -z "${POSTGRES_DB:-}" ]; then
+  POSTGRES_DB="$(docker exec -e "PORG_USER=$POSTGRES_USER" "$POSTGRES_CONTAINER"     sh -c 'printf "%s" "${POSTGRES_DB:-$PORG_USER}"')"
+fi
 
 RESTORE_CONTAINER="porg-restore-check-$$"
 WORK="$(mktemp -d)"

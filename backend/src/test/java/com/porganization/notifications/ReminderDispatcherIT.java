@@ -6,10 +6,13 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.MediaType;
 
 class ReminderDispatcherIT extends NotificationsIT {
 
@@ -102,5 +105,34 @@ class ReminderDispatcherIT extends NotificationsIT {
         ArgumentCaptor<Notification> enviado = ArgumentCaptor.forClass(Notification.class);
         verify(push).send(enviado.capture());
         assertThat(enviado.getValue().subject()).isEqualTo("Lembrete: Aniversário hoje");
+    }
+
+    // I01 T3 (CA3) - comportamento de lembretes mantido após a remoção do endpoint /internal
+    @Test
+    void ocorrenciaConcluidaNaoDispara() throws Exception {
+        String id = compromisso(DENTISTA_15H);
+        lembrete(id, 30, ChannelType.PUSH);
+        mockMvc.perform(patch("/api/commitments/" + id + "/done").with(usuario(userId))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"done\":true}"))
+                .andExpect(status().isOk());
+        clock.setInstant(HOJE_14_31);
+
+        cron();
+
+        verify(push, never()).send(any());
+    }
+
+    @Test
+    void ocorrenciaCanceladaDaSerieNaoDispara() throws Exception {
+        String id = compromisso(SERIE_DIARIA_15H);
+        lembrete(id, 30, ChannelType.PUSH);
+        mockMvc.perform(patch("/api/commitments/" + id + "/occurrences/2026-10-01").with(usuario(userId))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"cancelled\":true}"))
+                .andExpect(status().isOk());
+        clock.setInstant(HOJE_14_31);
+
+        cron();
+
+        verify(push, never()).send(any());
     }
 }

@@ -33,6 +33,9 @@ class CommitmentSyncIT extends GoogleIT {
     @Autowired
     private TokenCrypto crypto;
 
+    @Autowired
+    private GoogleSyncService googleSync;
+
     private final UUID userId = UUID.randomUUID();
 
     /** Usuário já conectado, com um token de acesso válido (não precisa renovar). */
@@ -102,8 +105,7 @@ class CommitmentSyncIT extends GoogleIT {
         esperar(() -> assertThat(linha(id).get("sync_pending")).isEqualTo(true));
 
         google.stubFor(post(EVENTOS).willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("{\"id\":\"evento-2\"}")));
-        mockMvc.perform(MockMvcRequestBuilders.post("/internal/reminders/dispatch").header("X-Cron-Secret", CRON_SECRET))
-                .andExpect(status().isOk());
+        googleSync.retryPending();
 
         assertThat(linha(id)).containsEntry("sync_pending", false).containsEntry("google_event_id", "evento-2");
     }
