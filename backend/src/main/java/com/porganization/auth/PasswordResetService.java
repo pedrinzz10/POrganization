@@ -3,7 +3,6 @@ package com.porganization.auth;
 import com.porganization.common.InvalidRequestException;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -53,7 +52,7 @@ public class PasswordResetService {
         if (!looksLikeEmail(rawEmail)) {
             return;
         }
-        String email = rawEmail.trim().toLowerCase(Locale.ROOT);
+        String email = Emails.normalize(rawEmail);
         Optional<AppUser> user = users.findByEmailIgnoreCase(email);
         // O limite é por conta: e-mail sem conta não entra no limitador
         if (user.isEmpty() || !limiter.tryAcquire(user.get().getId())) {

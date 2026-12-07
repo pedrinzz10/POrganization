@@ -71,11 +71,13 @@ public class SessionService {
     }
 
     // Sem @Transactional: limitador e bcrypt não devem ocupar conexão do pool
-    public Session login(String email, String password, String ip) {
+    public Session login(String rawEmail, String password, String ip) {
+        // Mesma normalização do cadastro: busca e limitador usam o mesmo valor
+        String email = Emails.normalize(rawEmail);
         limiter.retryAfter(email, ip).ifPresent(wait -> {
             throw new TooManyAttemptsException(wait);
         });
-        AppUser user = users.findByEmailIgnoreCase(email.trim()).orElse(null);
+        AppUser user = users.findByEmailIgnoreCase(email).orElse(null);
         // Hash ausente ou vazio também cai no hash fictício (sem atalho do bcrypt)
         boolean hasHash = user != null && user.getPasswordHash() != null && !user.getPasswordHash().isBlank();
         boolean passwordOk = passwordEncoder.matches(password, hasHash ? user.getPasswordHash() : dummyHash);

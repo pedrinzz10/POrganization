@@ -1,7 +1,6 @@
 package com.porganization.auth;
 
 import java.time.Clock;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -42,7 +41,7 @@ public class SignupService {
     }
 
     public void signup(String rawEmail, String password) {
-        String email = normalize(rawEmail);
+        String email = Emails.normalize(rawEmail);
         if (users.findByEmailIgnoreCase(email).isPresent()) {
             notifyExisting(email);
             return;
@@ -69,7 +68,7 @@ public class SignupService {
     }
 
     public void resendConfirmation(String rawEmail) {
-        String email = normalize(rawEmail);
+        String email = Emails.normalize(rawEmail);
         Optional<AppUser> user = users.findByEmailIgnoreCase(email)
                 .filter(u -> u.getEmailConfirmedAt() == null);
         if (user.isEmpty() || !requireEmailConfirmation) {
@@ -98,9 +97,5 @@ public class SignupService {
             log.error("Falha ao enviar e-mail de cadastro: {}", e.getClass().getSimpleName());
             return false;
         }
-    }
-
-    private static String normalize(String email) {
-        return email.trim().toLowerCase(Locale.ROOT);
     }
 }
