@@ -35,6 +35,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -84,7 +85,13 @@ class AuthSignupControllerIT extends IntegrationTest {
             "concorrente-4@x.com",
             "utf8-novo@x.com",
             "utf8-existente@x.com",
-            "utf8-72@x.com");
+            "utf8-72@x.com",
+            "reenvio-seq@x.com",
+            "reenvio-concorrente-0@x.com",
+            "reenvio-concorrente-1@x.com",
+            "reenvio-concorrente-2@x.com",
+            "reenvio-concorrente-3@x.com",
+            "reenvio-concorrente-4@x.com");
 
     // SMTP de mentira na porta 3025, sem autenticação nem TLS (mesmo padrão do EmailChannelIT)
     @RegisterExtension
@@ -524,6 +531,148 @@ class AuthSignupControllerIT extends IntegrationTest {
             pool.shutdownNow();
             pool.awaitTermination(5, TimeUnit.SECONDS);
         }
+    }
+
+    // V02 (re-revisão): um reenvio concluído depois de outro invalida os links anteriores; só o mais novo confirma
+    @Test
+    void reenvioPosteriorInvalidaLinksAnterioresESoOUltimoConfirma() throws Exception {
+        String email = "reenvio-seq@x.com";
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonSignup(email, "senha1234")))
+                .andExpect(status().isAccepted());
+        MimeMessage[] doCadastro = smtp.getReceivedMessages();
+        assertThat(doCadastro).hasSize(1);
+        String tokenCadastro = extrairTokenDoLink(extrairCorpo(doCadastro[0]));
+        smtp.purgeEmailFromAllMailboxes();
+
+        mockMvc.perform(post("/api/auth/resend-confirmation")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonEmail(email)))
+                .andExpect(status().isAccepted());
+        MimeMessage[] doReenvio1 = smtp.getReceivedMessages();
+        assertThat(doReenvio1).hasSize(1);
+        String tokenReenvio1 = extrairTokenDoLink(extrairCorpo(doReenvio1[0]));
+        smtp.purgeEmailFromAllMailboxes();
+
+        mockMvc.perform(post("/api/auth/resend-confirmation")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonEmail(email)))
+                .andExpect(status().isAccepted());
+        MimeMessage[] doReenvio2 = smtp.getReceivedMessages();
+        assertThat(doReenvio2).hasSize(1);
+        String tokenReenvio2 = extrairTokenDoLink(extrairCorpo(doReenvio2[0]));
+
+        assertThat(List.of(tokenCadastro, tokenReenvio1, tokenReenvio2)).doesNotHaveDuplicates();
+
+        // Links anteriores ao último reenvio já concluído: 400, e a conta continua não confirmada
+        for (String antigo : List.of(tokenCadastro, tokenReenvio1)) {
+            mockMvc.perform(post("/api/auth/confirm")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(jsonToken(antigo)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(content().string(containsString("Link inválido ou expirado.")));
+        }
+        assertThat(buscarUsuario(email).get("email_confirmed_at")).isNull();
+
+        mockMvc.perform(post("/api/auth/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonToken(tokenReenvio2)))
+                .andExpect(status().isNoContent());
+        assertThat(buscarUsuario(email).get("email_confirmed_at")).isNotNull();
+    }
+
+    // V02 (re-revisão, bloqueante): reenvios simultâneos (duplo clique, duas abas) não podem invalidar
+    // uns aos outros; ao menos um dos links recebidos por e-mail precisa confirmar a conta
+    @Test
+    void reenviosSimultaneosDeixamAoMenosUmLinkRecebidoQueConfirma() throws Exception {
+        int rodadas = 5;
+        int chamadas = 2;
+        SoftAssertions porRodada = new SoftAssertions();
+
+        ExecutorService pool = Executors.newFixedThreadPool(chamadas);
+        try {
+            for (int rodada = 0; rodada < rodadas; rodada++) {
+                String email = "reenvio-concorrente-" + rodada + "@x.com";
+                smtp.purgeEmailFromAllMailboxes();
+
+                mockMvc.perform(post("/api/auth/signup")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(jsonSignup(email, "senha1234")))
+                        .andExpect(status().isAccepted());
+                assertThat(smtp.getReceivedMessages()).hasSize(1);
+                // Só os e-mails dos reenvios entram na conta
+                smtp.purgeEmailFromAllMailboxes();
+
+                String payload = jsonEmail(email);
+                CountDownLatch prontas = new CountDownLatch(chamadas);
+                CountDownLatch largada = new CountDownLatch(1);
+                List<Future<Integer>> futuros = new ArrayList<>();
+
+                for (int i = 0; i < chamadas; i++) {
+                    futuros.add(pool.submit(() -> {
+                        prontas.countDown();
+                        assertThat(largada.await(5, TimeUnit.SECONDS)).isTrue();
+                        return mockMvc.perform(post("/api/auth/resend-confirmation")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(payload))
+                                .andReturn()
+                                .getResponse()
+                                .getStatus();
+                    }));
+                }
+
+                assertThat(prontas.await(5, TimeUnit.SECONDS)).isTrue();
+                largada.countDown();
+
+                List<Integer> statusReenvio = new ArrayList<>();
+                for (Future<Integer> futuro : futuros) {
+                    statusReenvio.add(futuro.get(15, TimeUnit.SECONDS));
+                }
+                assertThat(statusReenvio)
+                        .as("rodada %d: todos os reenvios respondem 202", rodada)
+                        .containsOnly(202);
+
+                List<String> tokensRecebidos = new ArrayList<>();
+                for (MimeMessage recebida : smtp.getReceivedMessages()) {
+                    assertThat(recebida.getAllRecipients()[0].toString()).isEqualToIgnoringCase(email);
+                    tokensRecebidos.add(extrairTokenDoLink(extrairCorpo(recebida)));
+                }
+                assertThat(tokensRecebidos)
+                        .as("rodada %d: ao menos um e-mail de reenvio com link de confirmação", rodada)
+                        .isNotEmpty();
+
+                // A pessoa clica nos links recebidos, um por vez, até um funcionar
+                List<Integer> statusConfirmacao = new ArrayList<>();
+                for (String token : tokensRecebidos) {
+                    int statusLink = mockMvc.perform(post("/api/auth/confirm")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(jsonToken(token)))
+                            .andReturn()
+                            .getResponse()
+                            .getStatus();
+                    statusConfirmacao.add(statusLink);
+                    if (statusLink == 204) {
+                        break;
+                    }
+                }
+
+                // Soft: o relatório mostra todas as rodadas sem link válido, não só a primeira
+                porRodada.assertThat(statusConfirmacao)
+                        .as("rodada %d: ao menos um dos %d links recebidos deve confirmar com 204 "
+                                + "(status de cada link, na ordem: %s)",
+                                rodada, tokensRecebidos.size(), statusConfirmacao)
+                        .contains(204);
+                porRodada.assertThat(buscarUsuario(email).get("email_confirmed_at"))
+                        .as("rodada %d: conta confirmada por um link de reenvio", rodada)
+                        .isNotNull();
+            }
+        } finally {
+            pool.shutdownNow();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
+        }
+        porRodada.assertAll();
     }
 
     // V02 (revisão bloqueante 2): senha com mais de 72 bytes UTF-8 (<= 72 chars) responde 400 igual para novo e existente
