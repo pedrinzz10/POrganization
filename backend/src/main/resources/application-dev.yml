@@ -10,3 +10,7 @@ spring:
     password: ${DB_PASSWORD}
     hikari:
       maximum-pool-size: 3
+porganization:
+  auth:
+    # Sem SMTP local: a conta já nasce confirmada
+    require-email-confirmation: false

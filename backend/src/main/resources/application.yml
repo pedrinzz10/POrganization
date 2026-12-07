@@ -59,6 +59,8 @@ porganization:
     jwt-private-key: ${AUTH_JWT_PRIVATE_KEY:}
     # Endereço público da API, vai no claim iss, ex.: https://porg-api.lynxpdv.cloud
     issuer: ${AUTH_ISSUER:}
+    # Exige confirmar o e-mail (link enviado no cadastro); false cria a conta já confirmada, sem enviar e-mail
+    require-email-confirmation: true
   jobs:
     # Liga o InternalJobsScheduler (lembretes, resumos, Google); verdadeiro só no compose da VPS
     internal-dispatch: ${INTERNAL_DISPATCH:false}
