@@ -2948,7 +2948,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       "backend/src/main/resources/application-dev.yml"
     ],
     "dependencias": ["V01"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "POST /api/auth/signup com e-mail novo e senha válida responde 202, cria o usuário com email_confirmed_at nulo e senha em bcrypt (nunca em texto), e envia um e-mail com link para /confirmar-email?token=." },
       { "id": "CA2", "descricao": "Com e-mail já cadastrado, a resposta é idêntica (202, mesmo corpo), nenhum usuário novo é criado e o e-mail enviado avisa que a conta já existe." },
