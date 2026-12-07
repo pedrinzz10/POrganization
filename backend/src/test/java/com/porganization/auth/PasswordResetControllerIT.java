@@ -15,6 +15,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.porganization.support.IntegrationTest;
 import jakarta.mail.BodyPart;
 import jakarta.mail.Multipart;
+import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -591,7 +592,103 @@ class PasswordResetControllerIT extends IntegrationTest {
                 .doesNotContain(senhaRecusada);
     }
 
+    // Revisão da V04, achado 1 (bloqueante): 'ſ' (U+017F) e 'ı' (U+0131) já são minúsculas em Java,
+    // mas o upper() do Postgres os leva a 'S' e 'I'. Variantes assim não podem multiplicar o limite
+    // de 3 e-mails por hora do endereço real.
+    @Test
+    void variantesUnicodeDoEnderecoNaoMultiplicamOLimiteDeTresEmailsPorHora() throws Exception {
+        String real = "pedro.silva@x.com";
+        List<String> enderecos = List.of(real, "pedro.ſilva@x.com", "pedro.sılva@x.com", "pedro.ſılva@x.com");
+        for (String variante : enderecos.subList(1, enderecos.size())) {
+            assertVarianteColideSoNoUpperDoPostgres(variante, real);
+        }
+        criarUsuario(real, "senha1234", true);
+        String corpoReferencia = forgot("ninguem-unicode@x.com").getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        // 4 pedidos para cada forma do endereço, intercalados
+        for (int rodada = 1; rodada <= 4; rodada++) {
+            for (String endereco : enderecos) {
+                assertThat(forgot(endereco).getResponse().getContentAsString(StandardCharsets.UTF_8))
+                        .as("rodada %d, %s: 202 com o mesmo corpo", rodada, endereco)
+                        .isEqualTo(corpoReferencia);
+            }
+        }
+
+        MimeMessage[] recebidas = smtp.getReceivedMessages();
+        for (MimeMessage recebida : recebidas) {
+            assertThat(recebida.getAllRecipients())
+                    .as("nenhum e-mail vai para um endereço que não seja o cadastrado")
+                    .extracting(a -> ((InternetAddress) a).getAddress())
+                    .containsExactly(real);
+        }
+        assertThat(recebidas)
+                .as("16 pedidos para formas do mesmo endereço: no máximo 3 e-mails por hora no endereço real")
+                .hasSize(3);
+    }
+
+    // Revisão da V04, achado 2: quem esqueceu a senha costuma ter errado o login antes; o reset
+    // precisa liberar o bloqueio por e-mail da V03 para o login com a senha nova funcionar (CA2)
+    @Test
+    void resetLiberaOLoginBloqueadoPorTentativasErradas() throws Exception {
+        String email = "bloqueado-revisao-v04@x.com";
+        criarUsuario(email, "senha1234", true);
+        for (int i = 1; i <= 5; i++) {
+            assertThat(login(email, "senhaErrada" + i)).as("tentativa errada %d", i).isEqualTo(401);
+        }
+        assertThat(login(email, "senha1234"))
+                .as("premissa: depois de 5 falhas o e-mail fica bloqueado, mesmo com a senha certa")
+                .isEqualTo(429);
+
+        forgot(email);
+        reset(unicoTokenRecebidoPor(email), "novaSenha99").andExpect(status().isNoContent());
+
+        assertThat(login(email, "novaSenha99"))
+                .as("login com a senha nova logo depois do reset (sem 429)")
+                .isEqualTo(200);
+    }
+
+    // Revisão da V04, achado 6: depois de um reset 204, nenhum outro link de redefinição livre do
+    // usuário pode valer. O segundo link é gravado direto no banco com o mesmo created_at do primeiro
+    // (o empate que o forgot não desfaz); o reset começa por ele para provar que ele valia.
+    @Test
+    void resetInvalidaOsOutrosLinksDeRedefinicaoLivresDoUsuario() throws Exception {
+        String email = "dois-links-revisao-v04@x.com";
+        AppUser pedro = criarUsuario(email, "senha1234", true);
+        forgot(email);
+        String linkDoEmail = unicoTokenRecebidoPor(email);
+
+        String linkGravado = "segundo-link-livre-revisao-v04";
+        int inseridos = jdbc.update("""
+                insert into email_tokens (id, user_id, purpose, token_hash, expires_at, created_at)
+                select ?, user_id, purpose, ?, expires_at, created_at
+                from email_tokens where user_id = ? and purpose = ?""",
+                UUID.randomUUID(), sha256Hex(linkGravado), pedro.getId(), EmailToken.RESET_PASSWORD);
+        assertThat(inseridos).isEqualTo(1);
+
+        reset(linkGravado, "novaSenha99").andExpect(status().isNoContent());
+        esperarLinkInvalido(reset(linkDoEmail, "outraSenha77"));
+
+        assertThat(passwordEncoder.matches("novaSenha99", hashDaSenha(pedro.getId())))
+                .as("o link que sobrou não troca a senha de novo")
+                .isTrue();
+    }
+
     // ---------------------------------------------------------------- apoio
+
+    // Premissa dos testes de variantes: o banco junta as duas formas no upper(), mas não no lower()
+    // (o índice app_users_email_lower_uk) nem no toLowerCase(Locale.ROOT) do Java
+    private void assertVarianteColideSoNoUpperDoPostgres(String variante, String real) {
+        assertThat(variante.toLowerCase(java.util.Locale.ROOT)).isNotEqualTo(real);
+        assertThat(jdbc.queryForObject("select upper(cast(? as text)) = upper(cast(? as text))",
+                Boolean.class, variante, real))
+                .as("premissa: upper('%s') = upper('%s') no Postgres", variante, real)
+                .isTrue();
+        assertThat(jdbc.queryForObject("select lower(cast(? as text)) = lower(cast(? as text))",
+                Boolean.class, variante, real))
+                .as("premissa: lower('%s') <> lower('%s') no Postgres", variante, real)
+                .isFalse();
+    }
 
     private AppUser criarUsuario(String email, String senha, boolean confirmado) {
         return criarUsuario(email, senha, confirmado ? clock.instant() : null);
@@ -745,6 +842,12 @@ class PasswordResetControllerIT extends IntegrationTest {
 
     private String json(Map<String, String> campos) throws Exception {
         return objectMapper.writeValueAsString(campos);
+    }
+
+    // Mesmo formato do EmailTokenService: SHA-256 em hex minúsculo
+    private static String sha256Hex(String raw) throws Exception {
+        return HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8)));
     }
 
     private static Set<String> sha256Variantes(String raw) throws Exception {
