@@ -20,6 +20,11 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -403,6 +408,112 @@ class AuthSessionControllerIT extends IntegrationTest {
                 .doesNotContain(s1.refreshToken())
                 .doesNotContain(accessToken2)
                 .doesNotContain(refreshToken2);
+    }
+
+    // Revisão V03 (bloqueante): renovação concorrente com o mesmo refresh token só pode aceitar 1
+    @Test
+    void renovacaoConcorrenteComMesmoRefreshTokenAceitaExatamenteUmaERespeitaFamilia() throws Exception {
+        String email = "concorrente-" + UUID.randomUUID() + "@x.com";
+        AppUser user = criarUsuario(email, "senha1234", true);
+        RequestPostProcessor ip = ipUnico();
+        int concorrencia = 8;
+        int rodadas = 5;
+
+        ExecutorService executor = Executors.newFixedThreadPool(concorrencia);
+        try {
+            for (int rodada = 1; rodada <= rodadas; rodada++) {
+                SessionTokens sessao = fazerLogin(email, "senha1234", ip);
+                Set<String> hashesIniciais = sha256Variantes(sessao.refreshToken());
+                UUID familyId = refreshTokenRepository.findAll().stream()
+                        .filter(t -> t.getUserId().equals(user.getId()) && hashesIniciais.contains(t.getTokenHash()))
+                        .map(RefreshToken::getFamilyId)
+                        .findFirst()
+                        .orElseThrow();
+
+                CountDownLatch prontas = new CountDownLatch(concorrencia);
+                CountDownLatch largada = new CountDownLatch(1);
+                List<Future<Integer>> futuros = new ArrayList<>();
+                for (int i = 0; i < concorrencia; i++) {
+                    futuros.add(executor.submit(() -> {
+                        prontas.countDown();
+                        largada.await(10, TimeUnit.SECONDS);
+                        return mockMvc.perform(post("/api/auth/refresh")
+                                        .with(ip)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(refreshJson(sessao.refreshToken())))
+                                .andReturn()
+                                .getResponse()
+                                .getStatus();
+                    }));
+                }
+
+                assertThat(prontas.await(10, TimeUnit.SECONDS)).isTrue();
+                largada.countDown();
+
+                List<Integer> statuses = new ArrayList<>();
+                for (Future<Integer> futuro : futuros) {
+                    statuses.add(futuro.get(15, TimeUnit.SECONDS));
+                }
+
+                long qtd200 = statuses.stream().filter(s -> s == 200).count();
+                long qtd401 = statuses.stream().filter(s -> s == 401).count();
+                assertThat(qtd200)
+                        .as("rodada %d: exatamente 1 renovação concorrente deve responder 200 (status=%s)", rodada, statuses)
+                        .isEqualTo(1L);
+                assertThat(qtd401)
+                        .as("rodada %d: as demais %d renovações concorrentes devem responder 401 (status=%s)",
+                                rodada, concorrencia - 1, statuses)
+                        .isEqualTo(concorrencia - 1L);
+
+                long ativosNaFamilia = refreshTokenRepository.findByFamilyId(familyId).stream()
+                        .filter(t -> t.getRevokedAt() == null)
+                        .count();
+                assertThat(ativosNaFamilia)
+                        .as("rodada %d: no máximo 1 refresh token não revogado na família", rodada)
+                        .isLessThanOrEqualTo(1L);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    // Revisão V03 (menor, V11): usuário confirmado com password_hash vazio não pode logar nem emitir WARN do BCrypt
+    @Test
+    void usuarioComPasswordHashVazioRespondeMesmo401SemLogarEmptyEncodedPassword(CapturedOutput output)
+            throws Exception {
+        String emailSemSenha = "sem-senha-" + UUID.randomUUID() + "@x.com";
+        UUID userId = UUID.randomUUID();
+        Instant now = clock.instant();
+        AppUser semSenha = new AppUser(userId, emailSemSenha, "", now);
+        semSenha.confirmEmail(now);
+        appUserRepository.save(semSenha);
+        createdUsers.add(userId);
+        RequestPostProcessor ip = ipUnico();
+
+        MvcResult respostaSemSenha = mockMvc.perform(post("/api/auth/login")
+                        .with(ip)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson(emailSemSenha, "qualquerSenha123")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("invalid_credentials"))
+                .andReturn();
+
+        MvcResult respostaInexistente = mockMvc.perform(post("/api/auth/login")
+                        .with(ip)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("ninguem-v11-" + UUID.randomUUID() + "@x.com", "qualquerSenha123")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("invalid_credentials"))
+                .andReturn();
+
+        assertThat(respostaSemSenha.getResponse().getContentAsString())
+                .isEqualTo(respostaInexistente.getResponse().getContentAsString());
+        assertThat(output.getAll())
+                .as("BCryptPasswordEncoder não deve receber hash vazio nem logar aviso")
+                .doesNotContain("Empty encoded password")
+                .doesNotContain("Encoded password does not look like BCrypt");
     }
 
     private AppUser criarUsuario(String email, String rawPassword, boolean confirmed) {
