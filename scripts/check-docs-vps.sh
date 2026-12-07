@@ -200,8 +200,52 @@ else
 
   if grep -qiE '^#+[[:space:]].*voltar[[:space:]]+atr(á|Á)s' "$DOC_VIRADA"; then
     ok "V12 T3 (CA3): docs/virada-vps.md contém a seção 'Voltar atrás'"
+
+    voltar_text="$(awk '
+      BEGIN { in_sec = 0; level = 0; in_code = 0 }
+      {
+        line = $0
+        sub(/\r$/, "", line)
+        if (line ~ /^[[:space:]]*```/) {
+          in_code = !in_code
+          if (in_sec) print line
+          next
+        }
+        if (!in_code && line ~ /^#+[[:space:]]/) {
+          match(line, /^#+/)
+          cur = RLENGTH
+          if (in_sec && cur <= level) {
+            in_sec = 0
+          }
+          low = tolower(line)
+          if (!in_sec && low ~ /voltar[[:space:]]+atr(á|Á|a)s/) {
+            in_sec = 1
+            level = cur
+          }
+        }
+        if (in_sec) print line
+      }
+    ' "$DOC_VIRADA")"
+
+    if printf '%s\n' "$voltar_text" | grep -qE 'docker[[:space:]]+login[[:space:]]+ghcr\.io'; then
+      ok "V12 T3 (CA3): seção 'Voltar atrás' de docs/virada-vps.md contém docker login ghcr.io"
+    else
+      fail "V12 T3 (CA3): seção 'Voltar atrás' de docs/virada-vps.md precisa conter docker login ghcr.io antes do deploy.sh"
+    fi
   else
     fail "V12 T3 (CA3): docs/virada-vps.md precisa conter a seção 'Voltar atrás'"
+  fi
+
+  if ! grep -qE 'sudo[[:space:]]+systemctl[[:space:]]+start[[:space:]]+porg-backup' "$DOC_VIRADA"; then
+    ok "V12 T3 (CA3): docs/virada-vps.md não contém sudo systemctl start porg-backup"
+  else
+    fail "V12 T3 (CA3): docs/virada-vps.md não deve conter sudo systemctl start porg-backup (deploy não tem senha de sudo)"
+  fi
+
+  if grep -qF 'scripts/build_specs.py' "$DOC_VIRADA"; then
+    ok "V12 T3 (CA3): docs/virada-vps.md cita scripts/build_specs.py"
+  else
+    fail "V12 T3 (CA3): docs/virada-vps.md precisa citar scripts/build_specs.py"
   fi
 fi
 
