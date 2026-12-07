@@ -42,13 +42,40 @@ function traduzir(error: unknown): Error {
   return new Error(corpo.detail || 'Algo deu errado. Tente de novo.');
 }
 
+function formatoValido(s: unknown): s is SessaoSalva {
+  const v = s as Partial<SessaoSalva> | null;
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    typeof v.accessToken === 'string' &&
+    typeof v.refreshToken === 'string' &&
+    typeof v.expiresAt === 'number' &&
+    typeof v.user === 'object' &&
+    v.user !== null
+  );
+}
+
+/** Lê a sessão salva; um valor corrompido é apagado e conta como deslogado. */
 function lerSalva(): SessaoSalva | null {
+  let valor: string | null;
   try {
-    const valor = localStorage.getItem(CHAVE);
-    return valor ? (JSON.parse(valor) as SessaoSalva) : null;
+    valor = localStorage.getItem(CHAVE);
   } catch {
     return null;
   }
+  if (!valor) {
+    return null;
+  }
+  try {
+    const sessao: unknown = JSON.parse(valor);
+    if (formatoValido(sessao)) {
+      return sessao;
+    }
+  } catch {
+    // JSON inválido: cai na remoção abaixo
+  }
+  gravar(null);
+  return null;
 }
 
 function gravar(sessao: SessaoSalva | null): void {
@@ -86,6 +113,8 @@ export class AuthService {
   private readonly _session = signal<SessaoSalva | null>(lerSalva());
   // Renovação em andamento nesta aba, compartilhada entre requisições simultâneas
   private renovando: Promise<string | null> | null = null;
+  // Muda a cada logout: uma renovação que termina depois dele não grava a sessão
+  private geracao = 0;
 
   readonly session = this._session.asReadonly();
   readonly user = computed(() => this._session()?.user ?? null);
@@ -105,6 +134,7 @@ export class AuthService {
       if (salva) {
         this._session.set(salva);
       } else if (this._session()) {
+        this.geracao++;
         this._session.set(null);
         void this.router.navigate(['/login']);
       }
@@ -150,23 +180,27 @@ export class AuthService {
     return { needsEmailConfirmation: true };
   }
 
-  /** Sai mesmo com a API fora: a sessão local é apagada de qualquer jeito. */
+  /** Sai na hora: apaga a sessão local e vai para /login; a API é avisada em segundo plano. */
   async signOut(): Promise<void> {
     const sessao = this._session();
     this.salvar(null);
     if (sessao) {
-      try {
-        await firstValueFrom(
-          this.http.post(`${this.api}/logout`, { refreshToken: sessao.refreshToken }, { context: semAuth() }),
-        );
-      } catch {
-        // API fora ou token já revogado: a sessão local já foi apagada
-      }
+      this.avisarLogout(sessao.refreshToken);
     }
     await this.router.navigate(['/login']);
   }
 
+  /** POST /api/auth/logout sem esperar a resposta; API fora ou token revogado não importam. */
+  private avisarLogout(refreshToken: string): void {
+    this.http
+      .post(`${this.api}/logout`, { refreshToken }, { context: semAuth() })
+      .subscribe({ error: () => undefined });
+  }
+
   private salvar(sessao: SessaoSalva | null): void {
+    if (!sessao) {
+      this.geracao++;
+    }
     gravar(sessao);
     this._session.set(sessao);
   }
@@ -202,6 +236,7 @@ export class AuthService {
       this._session.set(null);
       return null;
     }
+    const geracao = this.geracao;
     try {
       const resposta = await firstValueFrom(
         this.http.post<RespostaSessao>(
@@ -210,6 +245,11 @@ export class AuthService {
           { context: semAuth() },
         ),
       );
+      if (geracao !== this.geracao) {
+        // A sessão acabou enquanto renovava: descarta o par novo e revoga na API
+        this.avisarLogout(resposta.refreshToken);
+        return null;
+      }
       const nova = paraSessao(resposta);
       this.salvar(nova);
       return nova.accessToken;
