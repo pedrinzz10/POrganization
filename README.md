@@ -105,6 +105,7 @@ O backend lê variáveis de ambiente. Localmente, o perfil `dev` as carrega do `
 | `SUPABASE_ISSUER` | não | `https://<ref>.supabase.co/auth/v1` |
 | `FRONTEND_ORIGIN` | não | origem liberada no CORS; padrão `http://localhost:4200`, várias separadas por vírgula |
 | `CRON_SECRET` | **sim** | segredo do header `X-Cron-Secret` que o cron externo manda para `/internal/**` (lembretes); sem ele, esses endpoints respondem 401 |
+| `INTERNAL_DISPATCH` | não | liga os jobs agendados dentro da API (lembretes, resumos, Google); padrão `false`, `true` só na VPS |
 | `APP_URL` | não | endereço do app, usado nos links dos e-mails e notificações; padrão `http://localhost:4200` |
 | `MAIL_HOST` | não | servidor SMTP dos lembretes por e-mail (ex.: `smtp.gmail.com`, `smtp-relay.brevo.com`); vazio = e-mail desligado |
 | `MAIL_PORT` | não | porta SMTP com STARTTLS; padrão `587` |

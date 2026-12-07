@@ -5,6 +5,11 @@ server:
 spring:
   application:
     name: porganization
+  task:
+    scheduling:
+      # Dois ciclos (5 e 10 min) rodam em threads separadas
+      pool:
+        size: 2
   jpa:
     open-in-view: false
     hibernate:
@@ -55,6 +60,12 @@ management:
       show-values: never
 
 porganization:
+  jobs:
+    # Liga o InternalJobsScheduler (lembretes, resumos, Google); verdadeiro só no compose da VPS
+    internal-dispatch: ${INTERNAL_DISPATCH:false}
+    # Intervalos (fixedDelay) dos ciclos, em formato ISO-8601
+    short-cycle: PT5M
+    long-cycle: PT10M
   cors:
     # Separe várias origens por vírgula
     allowed-origins: ${FRONTEND_ORIGIN:http://localhost:4200}

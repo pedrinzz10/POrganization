@@ -1,0 +1,9 @@
+[Unit]
+Description=Backup diário do banco do POrganization
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/porganization/backup.env
+ExecStart=/opt/porganization/deploy/backup/porg-backup.sh
