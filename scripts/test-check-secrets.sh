@@ -115,6 +115,22 @@ else
   fail "hook: commit limpo deveria passar"
 fi
 
+# ---------- V09 T5 (CA5): deploy/.env.example sem valores sensíveis ----------
+if [ ! -f "$ROOT/deploy/.env.example" ]; then
+  fail "V09 T5: deploy/.env.example não existe"
+else
+  new_case
+  mkdir -p "$TMP/case/deploy"
+  cp "$ROOT/deploy/.env.example" "$TMP/case/deploy/.env.example"
+  expect "V09 T5: deploy/.env.example limpo" pass deploy/.env.example
+
+  new_case
+  mkdir -p "$TMP/case/deploy"
+  cp "$ROOT/deploy/.env.example" "$TMP/case/deploy/.env.example"
+  printf '\nDB_PASSWORD=abc\n' >> "$TMP/case/deploy/.env.example"
+  expect "V09 T5: deploy/.env.example com DB_PASSWORD=abc" fail deploy/.env.example
+fi
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures teste(s) falharam"
   exit 1

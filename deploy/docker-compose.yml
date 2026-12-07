@@ -1,0 +1,109 @@
+# Compose da VPS (spec V09): API + Postgres do POrganization, isolados do Lynx PDV.
+# Nenhum serviço publica ports; só a API entra na rede externa do Traefik.
+# Rodar sempre a partir de /opt/porganization, com o .env ao lado (veja .env.example).
+name: porganization
+
+services:
+  porg-postgres:
+    # Tag exata (nunca latest): o upgrade de versão é decisão manual
+    image: postgres:17.12-alpine
+    container_name: porg-postgres
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    # Parâmetros pequenos para caber em 512 MB numa VPS compartilhada
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=256MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=30
+    labels:
+      traefik.enable: "false"
+    volumes:
+      - porg_pgdata:/var/lib/postgresql/data
+    networks:
+      - porg_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  porg-api:
+    image: ghcr.io/${GITHUB_OWNER}/porganization-api:${IMAGE_TAG}
+    container_name: porg-api
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 0.75
+    depends_on:
+      porg-postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://porg-postgres:5432/${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:-}
+      SUPABASE_ISSUER: ${SUPABASE_ISSUER:-}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN}
+      APP_URL: ${APP_URL}
+      CRON_SECRET: ${CRON_SECRET:-}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      GOOGLE_TOKEN_KEY: ${GOOGLE_TOKEN_KEY:-}
+      # Jobs @Scheduled dentro da API (variável lida pela V07)
+      INTERNAL_DISPATCH: "true"
+    networks:
+      - porg_internal
+      - traefik
+    healthcheck:
+      # A imagem é Alpine: wget do BusyBox
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK}
+      traefik.http.routers.porg-api.rule: Host(`porg-api.lynxpdv.cloud`) && PathPrefix(`/api`)
+      traefik.http.routers.porg-api.entrypoints: websecure
+      traefik.http.routers.porg-api.tls.certresolver: ${TRAEFIK_CERTRESOLVER}
+      traefik.http.services.porg-api.loadbalancer.server.port: "8080"
+    logging: *logging
+
+networks:
+  porg_internal:
+    driver: bridge
+  # Rede externa do Traefik que já existe na VPS (nome em TRAEFIK_NETWORK)
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK}
+
+volumes:
+  porg_pgdata:
