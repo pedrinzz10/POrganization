@@ -187,7 +187,7 @@
     }
   ],
   "total_specs": 96,
-  "total_criterios": 289,
+  "total_criterios": 290,
   "specs": [
     {
       "id": "B01",
@@ -869,7 +869,7 @@
         "B10"
       ],
       "status": "bloqueada",
-      "nota": "Arquivos de deploy e CA1 prontos. CA2 e CA3 dependem do deploy real com as contas do Pedro (Render, Vercel e Supabase); os testes estão prontos em frontend/e2e/smoke-prod.spec.ts (npm run e2e:prod).",
+      "nota": "Arquivos de deploy e CA1 prontos. CA2 e CA3 dependem do deploy real com as contas do Pedro (Render, Vercel e Supabase); os testes estão prontos em frontend/e2e/smoke-prod.spec.ts (npm run e2e:prod). Substituída pela etapa 9 (verificado em 2026-12-06: o domínio do projeto no Supabase não resolve mais e a API no Render não responde); a V08 e a V09 não dependem mais dela.",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -4975,7 +4975,7 @@
       "dependencias": [
         "V01"
       ],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -5077,7 +5077,8 @@
         "backend/src/main/resources/templates/email/redefinir-senha.html"
       ],
       "dependencias": [
-        "V01"
+        "V01",
+        "V02"
       ],
       "status": "pendente",
       "criterios_de_aceite": [
@@ -5191,6 +5192,10 @@
         {
           "id": "CA7",
           "descricao": "O package.json não tem @supabase/supabase-js e nenhum arquivo em frontend/src referencia supabase; npm test e os e2e passam com a sessão plantada nova."
+        },
+        {
+          "id": "CA8",
+          "descricao": "Com duas abas abertas, a aba que precisa renovar primeiro relê localStorage['porg-session'] e usa a sessão que outra aba já renovou; só uma aba por vez chama /api/auth/refresh, e a sessão salva por uma aba vale nas outras (evento storage). Duas abas renovando ao mesmo tempo não derrubam a sessão (a API revoga a família quando o mesmo refresh token é usado duas vezes)."
         }
       ],
       "testes_dos_criterios": [
@@ -5242,6 +5247,13 @@
           "tipo": "e2e",
           "arquivo": "frontend/e2e/navigation.spec.ts",
           "cenario": "Com entrarComSessaoFalsa plantando porg-session, o app abre em /hoje logado; uma busca por 'supabase' em frontend/src e frontend/package.json não encontra nada."
+        },
+        {
+          "id": "T8",
+          "criterio": "CA8",
+          "tipo": "componente",
+          "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts",
+          "cenario": "Dado sessão quase expirada em memória e localStorage já com um par mais novo (gravado por outra aba), quando freshAccessToken roda, então usa o token do localStorage sem chamar /api/auth/refresh; e dado navigator.locks disponível, então a renovação roda dentro de navigator.locks.request('porg-refresh') e relê o localStorage já dentro do lock (sem a API de locks, cai na renovação única por aba); e dado um evento storage com sessão nova, então isAuthenticated e o próximo Bearer usam a sessão nova; e dado logout em outra aba (porg-session removida), então esta aba encerra a sessão."
         }
       ]
     },
@@ -5382,10 +5394,8 @@
         "backend/src/test/java/com/porganization/FlywaySupabaseBaselineIT.java",
         "backend/src/test/java/com/porganization/FlywayCleanDatabaseIT.java"
       ],
-      "dependencias": [
-        "B11"
-      ],
-      "status": "pendente",
+      "dependencias": [],
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -5438,10 +5448,8 @@
         "scripts/test-deploy-compose.sh",
         "scripts/check-secrets.sh"
       ],
-      "dependencias": [
-        "B11"
-      ],
-      "status": "pendente",
+      "dependencias": [],
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -5517,7 +5525,7 @@
         "scripts/test-backup.sh"
       ],
       "dependencias": [],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -5581,9 +5589,11 @@
       ],
       "dependencias": [
         "V01",
-        "V03"
+        "V03",
+        "V04"
       ],
-      "status": "pendente",
+      "status": "bloqueada",
+      "nota": "O projeto do Supabase provavelmente foi excluído (o domínio não resolve desde 2026-12-06). Antes de começar, confirmar no painel do Supabase se há projeto ou backup para exportar; se não houver, esta spec deixa de copiar dados e usuários e a VPS começa com o banco vazio criado pelo Flyway.",
       "criterios_de_aceite": [
         {
           "id": "CA1",

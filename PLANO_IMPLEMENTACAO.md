@@ -312,7 +312,7 @@ Regras:
     "arquivos": ["backend/Dockerfile", "backend/.dockerignore", "render.yaml", "frontend/vercel.json", "frontend/src/environments/environment.ts", "frontend/playwright.prod.config.ts"],
     "dependencias": ["B09", "B10"],
     "status": "bloqueada",
-    "nota": "Arquivos de deploy e CA1 prontos. CA2 e CA3 dependem do deploy real com as contas do Pedro (Render, Vercel e Supabase); os testes estão prontos em frontend/e2e/smoke-prod.spec.ts (npm run e2e:prod).",
+    "nota": "Arquivos de deploy e CA1 prontos. CA2 e CA3 dependem do deploy real com as contas do Pedro (Render, Vercel e Supabase); os testes estão prontos em frontend/e2e/smoke-prod.spec.ts (npm run e2e:prod). Substituída pela etapa 9 (verificado em 2026-12-06: o domínio do projeto no Supabase não resolve mais e a API no Render não responde); a V08 e a V09 não dependem mais dela.",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "`docker build` do backend gera imagem que sobe e responde /api/health." },
       { "id": "CA2", "descricao": "Recarregar a página em /financas na Vercel não dá 404 (rewrite SPA)." },
@@ -2886,7 +2886,7 @@ A API e o banco saem do Render e do Supabase para a VPS da Hostinger (KVM 1: 1 v
 | RLS sem policies continua em toda tabela | não protege mais nada fora do Supabase, mas tirar exige mexer em todas as tabelas; fica para depois da virada |
 | Backup diário `pg_dump` + `restic` para o Cloudflare R2, além do backup semanal da Hostinger | restaurar o snapshot da Hostinger volta a VPS inteira, inclusive o Lynx |
 
-Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02, V03 e V04 rodam juntas depois da V01 (cada uma no seu controller); V05 e V11 depois delas; V06 depois da V05; V12 é a virada, por último. Toda migração nova desta etapa fica na V33 (só a V01 cria tabela).
+Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B11, deploy no Render e no Supabase, deixou de ser pré-requisito: o projeto do Supabase não responde mais e a etapa 9 substitui esse deploy); V02 e V03 rodam juntas depois da V01 (cada uma no seu controller); V04 depois da V02 (usa o envio de e-mail e os tokens de e-mail dela); V05 depois de V02 e V03; V11 depois de V03 e V04; V06 depois de V04 e V05; V12 é a virada, por último. Uma spec só começa quando as dependências tiveram testes verdes, revisão aprovada e PR mergeado. V01 a V06 e V11 fazem merge na branch de integração `etapa-9-vps` (elas trocam o login e derrubariam a produção atual); V07 a V10 vão direto para a `main`; a V12 leva a `etapa-9-vps` para a `main`. Toda migração nova desta etapa fica na V33 (só a V01 cria tabela).
 
 ```json
 [
@@ -2980,7 +2980,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "backend/src/main/java/com/porganization/common/GlobalExceptionHandler.java"
     ],
     "dependencias": ["V01"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Login com e-mail (sem diferenciar maiúsculas) e senha corretos de usuário confirmado responde 200 com accessToken aceito por GET /api/me, expiresIn 900, refreshToken e user {id, email}." },
       { "id": "CA2", "descricao": "Senha errada e e-mail inexistente respondem o mesmo 401 code invalid_credentials; usuário não confirmado com senha certa responde 403 code email_not_confirmed." },
@@ -3012,7 +3012,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "backend/src/main/java/com/porganization/auth/PasswordResetService.java",
       "backend/src/main/resources/templates/email/redefinir-senha.html"
     ],
-    "dependencias": ["V01"],
+    "dependencias": ["V01", "V02"],
     "status": "pendente",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "POST /api/auth/forgot responde 202 com o mesmo corpo para e-mail cadastrado e não cadastrado; só o cadastrado recebe e-mail, com link para /redefinir-senha?token=." },
@@ -3056,7 +3056,8 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       { "id": "CA4", "descricao": "Chamadas a /api/auth/* não recebem Authorization e um 401 delas não chama signOut; as demais chamadas à API recebem o Bearer como antes." },
       { "id": "CA5", "descricao": "invalid_credentials, email_not_confirmed e too_many_attempts aparecem para o usuário com as mensagens em português de hoje." },
       { "id": "CA6", "descricao": "signOut chama POST /api/auth/logout com o refresh token, apaga a sessão e vai para /login mesmo se a API estiver fora." },
-      { "id": "CA7", "descricao": "O package.json não tem @supabase/supabase-js e nenhum arquivo em frontend/src referencia supabase; npm test e os e2e passam com a sessão plantada nova." }
+      { "id": "CA7", "descricao": "O package.json não tem @supabase/supabase-js e nenhum arquivo em frontend/src referencia supabase; npm test e os e2e passam com a sessão plantada nova." },
+      { "id": "CA8", "descricao": "Com duas abas abertas, a aba que precisa renovar primeiro relê localStorage['porg-session'] e usa a sessão que outra aba já renovou; só uma aba por vez chama /api/auth/refresh, e a sessão salva por uma aba vale nas outras (evento storage). Duas abas renovando ao mesmo tempo não derrubam a sessão (a API revoga a família quando o mesmo refresh token é usado duas vezes)." }
     ],
     "testes_dos_criterios": [
       { "id": "T1", "criterio": "CA1", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "Com HttpTestingController: signIn responde 200 → localStorage tem porg-session e isAuthenticated() é true; um AuthService novo com a sessão já salva resolve ready com o usuário." },
@@ -3065,7 +3066,8 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       { "id": "T4", "criterio": "CA4", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.interceptor.spec.ts", "cenario": "POST /api/auth/login sai sem Authorization e o 401 dele não chama signOut; GET /api/me sai com Bearer." },
       { "id": "T5", "criterio": "CA5", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "Respostas com code invalid_credentials, email_not_confirmed e too_many_attempts → signIn rejeita com 'E-mail ou senha incorretos.', 'Confirme seu e-mail...' e 'Muitas tentativas...'." },
       { "id": "T6", "criterio": "CA6", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "signOut com a API respondendo erro de rede → sessão apagada e navegação para /login; com a API ok → POST /api/auth/logout levou o refreshToken." },
-      { "id": "T7", "criterio": "CA7", "tipo": "e2e", "arquivo": "frontend/e2e/navigation.spec.ts", "cenario": "Com entrarComSessaoFalsa plantando porg-session, o app abre em /hoje logado; uma busca por 'supabase' em frontend/src e frontend/package.json não encontra nada." }
+      { "id": "T7", "criterio": "CA7", "tipo": "e2e", "arquivo": "frontend/e2e/navigation.spec.ts", "cenario": "Com entrarComSessaoFalsa plantando porg-session, o app abre em /hoje logado; uma busca por 'supabase' em frontend/src e frontend/package.json não encontra nada." },
+      { "id": "T8", "criterio": "CA8", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "Dado sessão quase expirada em memória e localStorage já com um par mais novo (gravado por outra aba), quando freshAccessToken roda, então usa o token do localStorage sem chamar /api/auth/refresh; e dado navigator.locks disponível, então a renovação roda dentro de navigator.locks.request('porg-refresh') e relê o localStorage já dentro do lock (sem a API de locks, cai na renovação única por aba); e dado um evento storage com sessão nova, então isAuthenticated e o próximo Bearer usam a sessão nova; e dado logout em outra aba (porg-session removida), então esta aba encerra a sessão." }
     ]
   },
   {
@@ -3135,8 +3137,8 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "backend/src/test/java/com/porganization/FlywaySupabaseBaselineIT.java",
       "backend/src/test/java/com/porganization/FlywayCleanDatabaseIT.java"
     ],
-    "dependencias": ["B11"],
-    "status": "pendente",
+    "dependencias": [],
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Num Postgres 17 vazio, a API sobe e o flyway_schema_history tem todas as versões de V1 à última, sem linha de baseline, e o Hibernate valida o esquema." },
       { "id": "CA2", "descricao": "application.yml não tem mais baseline-on-migrate nem baseline-version." },
@@ -3162,8 +3164,8 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "scripts/test-deploy-compose.sh",
       "scripts/check-secrets.sh"
     ],
-    "dependencias": ["B11"],
-    "status": "pendente",
+    "dependencias": [],
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "`docker compose -f deploy/docker-compose.yml config` valida com o .env.example; nenhum serviço publica ports; o Postgres não está na rede do Traefik; as duas imagens têm tag explícita (sem latest no Postgres)." },
       { "id": "CA2", "descricao": "A API tem as labels do Traefik com traefik.docker.network, Host porg-api.lynxpdv.cloud e PathPrefix /api, entrypoint websecure e certresolver por variável; mem_limit e healthcheck nos dois serviços." },
@@ -3194,7 +3196,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "scripts/test-backup.sh"
     ],
     "dependencias": [],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "porg-backup.sh gera o dump, cria um snapshot restic e aplica a retenção; sai com erro se o pg_dump falhar (set -euo pipefail), sem criar snapshot vazio." },
       { "id": "CA2", "descricao": "porg-restore-check.sh restaura o último snapshot num Postgres temporário e confirma que as tabelas têm as mesmas contagens do banco de origem." },
@@ -3220,8 +3222,9 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "deploy/migrate/import-users.sql",
       "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java"
     ],
-    "dependencias": ["V01", "V03"],
-    "status": "pendente",
+    "dependencias": ["V01", "V03", "V04"],
+    "status": "bloqueada",
+    "nota": "O projeto do Supabase provavelmente foi excluído (o domínio não resolve desde 2026-12-06). Antes de começar, confirmar no painel do Supabase se há projeto ou backup para exportar; se não houver, esta spec deixa de copiar dados e usuários e a VPS começa com o banco vazio criado pelo Flyway.",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Depois do import-users.sql, um usuário do CSV com hash $2a$ do Supabase entra por POST /api/auth/login com a senha original, e o sub do token é o mesmo id de auth.users." },
       { "id": "CA2", "descricao": "Os dados das tabelas do public ligados a esse id aparecem para ele pela API depois do import (ex.: GET /api/me e uma lista de compromissos)." },
