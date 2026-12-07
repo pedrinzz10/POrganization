@@ -7,18 +7,18 @@ Plano para o Pedro executar no Claude Code local, no repositório `pedrinzz10/PO
 | Item | Decisão |
 |---|---|
 | Backend | Java 21, Spring Boot 4.x (última estável, starters modulares), Spring Web MVC, Validation, Data JPA, Flyway (`spring-boot-starter-flyway` + `flyway-database-postgresql`), Security (OAuth2 Resource Server), Actuator; Jackson 3 com `BigDecimal` serializado como string |
-| Banco | Supabase Postgres (17), migrações versionadas com Flyway em `backend/src/main/resources/db/migration`; conexão pelo session pooler (porta 5432) |
-| Segurança do banco | toda tabela do schema `public` com RLS ativo e sem policies, para a Data API do Supabase (anon key pública) não acessar nada; o backend conecta como `postgres` e não é afetado |
-| Auth | Supabase Auth no frontend (`@supabase/supabase-js`); o backend só valida o JWT do Supabase (JWKS com JWT Signing Keys assimétricas, issuer e audience `authenticated`) e usa o `sub` como `user_id` |
+| Banco | Postgres 17 em container (`porg-postgres`) no Docker Compose da VPS, sem porta publicada; migrações versionadas com Flyway em `backend/src/main/resources/db/migration` |
+| Segurança do banco | banco só na rede interna do compose; toda tabela do schema `public` segue com RLS ativo e sem policies (herança da etapa 1), e a API conecta como dona das tabelas, sem ser afetada |
+| Auth | login próprio da API (`/api/auth/*`): senha com bcrypt, access token JWT ES256 de 15 min assinado pela API (`AUTH_JWT_PRIVATE_KEY`, issuer `AUTH_ISSUER`, audience `authenticated`), refresh token opaco de 30 dias com rotação; o `sub` é o `user_id` |
 | Frontend | Angular 21+ (última estável), standalone components, zoneless, signals, roteamento com lazy loading, Angular Material + CDK; arquivos com sufixo de tipo (`.component.ts`, `.service.ts`) |
-| Deploy | API no Render (Docker), Angular na Vercel, banco e auth no Supabase |
+| Deploy | Angular na Vercel; API Spring + Postgres em Docker Compose na VPS da Hostinger, atrás do Traefik existente (`https://porg-api.lynxpdv.cloud`), publicados pelo job `deploy` do `backend.yml`; jobs com `@Scheduled` dentro da API; backup diário com `restic` (V10). Até a etapa 9: Render e Supabase |
 | Testes backend | JUnit 5 + AssertJ + Mockito (unitário); `@SpringBootTest`/`@DataJpaTest` + Testcontainers Postgres + MockMvc (integração); GreenMail (e-mail) e WireMock (APIs externas) |
 | Testes frontend | Vitest (runner padrão do Angular CLI) com TestBed (componente/serviço), timers com `vi.useFakeTimers()` em vez de `fakeAsync`; Playwright (e2e) |
 | Dinheiro | `BigDecimal` no Java, `NUMERIC(14,2)` no banco, arredondamento `HALF_EVEN` só quando necessário (parcelas) |
 | Datas | `LocalDate`/`LocalTime`/`OffsetDateTime`; fuso do usuário padrão `America/Sao_Paulo` |
 | Multiusuário | toda tabela de dados tem `user_id uuid not null`; todo repositório filtra por usuário; acesso a registro de outro usuário responde **404** |
 
-Pacotes do backend: `com.porganization.{config,security,common,commitments,studies,finance,notifications,integrations,today}`.
+Pacotes do backend: `com.porganization.{config,security,auth,common,commitments,studies,finance,tasks,notifications,integrations,today}`.
 Pastas do frontend: `frontend/src/app/{core,shared,layout,features/{auth,today,commitments,studies,finance,settings}}`.
 
 ## 2. Esquema da spec
@@ -3259,7 +3259,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       "PLANO_IMPLEMENTACAO.md"
     ],
     "dependencias": ["V05", "V06", "V07", "V08", "V09", "V10", "V11"],
-    "status": "em_andamento",
+    "status": "em_revisao",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "scripts/smoke-prod.sh contra https://porg-api.lynxpdv.cloud passa: /api/health 200 com certificado válido, /internal/reminders/dispatch e /actuator/env 404 por fora, e api.lynxpdv.cloud (Lynx) continua respondendo." },
       { "id": "CA2", "descricao": "environment.ts aponta para https://porg-api.lynxpdv.cloud/api e não há mais render.yaml, InternalCronController, CRON_SECRET nem /internal/** no código e na configuração." },

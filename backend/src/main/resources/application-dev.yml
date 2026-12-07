@@ -1,4 +1,4 @@
-# Perfil dev: roda localmente contra o Supabase.
+# Perfil dev: roda localmente contra um Postgres seu (DB_URL no .env).
 # Os valores vêm do .env na raiz do repositório (copie do .env.example).
 # Rode de dentro de backend/: ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 spring:

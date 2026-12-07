@@ -23,7 +23,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * Envia os lembretes devidos. Chamado pelo cron externo a cada ~5 minutos (InternalCronController):
+ * Envia os lembretes devidos. Chamado pelo InternalJobsScheduler a cada ~5 minutos:
  * dispara todo lembrete cujo horário (ocorrência − minutesBefore) caiu na janela [agora − 10 min, agora].
  * <ul>
  * <li>As ocorrências vêm do CommitmentService, então séries recorrentes, horários trocados e

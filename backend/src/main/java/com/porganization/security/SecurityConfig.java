@@ -46,8 +46,6 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/health", "/actuator/health", "/actuator/health/**").permitAll()
-                        // Cron externo: sem JWT, protegido pelo header X-Cron-Secret no próprio controller
-                        .requestMatchers("/internal/**").permitAll()
                         // Login próprio: cadastro, entrar, renovar token etc. (sem token)
                         .requestMatchers("/api/auth/**").permitAll()
                         // Volta do Google (redirecionamento do navegador, sem JWT): o state assinado identifica o usuário
