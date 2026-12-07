@@ -3259,7 +3259,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       "PLANO_IMPLEMENTACAO.md"
     ],
     "dependencias": ["V05", "V06", "V07", "V08", "V09", "V10", "V11"],
-    "status": "pendente",
+    "status": "em_andamento",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "scripts/smoke-prod.sh contra https://porg-api.lynxpdv.cloud passa: /api/health 200 com certificado válido, /internal/reminders/dispatch e /actuator/env 404 por fora, e api.lynxpdv.cloud (Lynx) continua respondendo." },
       { "id": "CA2", "descricao": "environment.ts aponta para https://porg-api.lynxpdv.cloud/api e não há mais render.yaml, InternalCronController, CRON_SECRET nem /internal/** no código e na configuração." },

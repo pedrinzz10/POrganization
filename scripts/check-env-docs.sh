@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Spec B12 (T2): toda variável de configuração usada no código está documentada.
-#  - ${VAR} dos application*.yml e as chaves do render.yaml: no README e no .env.example
+#  - ${VAR} dos application*.yml: no README e no .env.example
 #    (exceto as que a hospedagem define sozinha, como PORT)
 #  - campos dos environment*.ts do Angular: no README
 # Uso: bash scripts/check-env-docs.sh
@@ -14,8 +14,7 @@ SEM_ENV_EXAMPLE="PORT SPRING_PROFILES_ACTIVE"
 failures=0
 fail() { echo "FALHA: $1"; failures=$((failures + 1)); }
 
-backend_vars="$( { grep -rhoE '\$\{[A-Z][A-Z0-9_]*' backend/src/main/resources/application*.yml | tr -d '${'; \
-  grep -oE 'key: [A-Z][A-Z0-9_]*' render.yaml | sed 's/key: //'; } | sort -u)"
+backend_vars="$(grep -rhoE '\$\{[A-Z][A-Z0-9_]*' backend/src/main/resources/application*.yml | tr -d '${' | sort -u)"
 frontend_vars="$(grep -hoE '^\s+[a-zA-Z]+:' frontend/src/environments/environment*.ts | tr -d ' :' | grep -v '^production$' | sort -u)"
 
 if [ -z "$backend_vars" ] || [ -z "$frontend_vars" ]; then

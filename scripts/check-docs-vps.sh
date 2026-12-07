@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Spec V11 (T4 / CA4): validações de docs/deploy-vps.md.
-# A spec V12 acrescentará checagens adicionais neste mesmo script.
+# Spec V12 (CA2 e T3 / CA3): limpeza do Render/cron externo, docs/virada-vps.md e docs/arquitetura.md.
 # Uso: bash scripts/check-docs-vps.sh
 set -euo pipefail
 
@@ -153,8 +153,109 @@ else
   fi
 fi
 
+echo "== V12 CA2: limpeza do Render e do cron externo"
+if [ ! -e "$ROOT/render.yaml" ]; then
+  ok "V12 CA2: render.yaml não existe"
+else
+  fail "V12 CA2: render.yaml ainda existe"
+fi
+
+ENV_PROD="$ROOT/frontend/src/environments/environment.ts"
+if [ ! -f "$ENV_PROD" ]; then
+  fail "V12 CA2: frontend/src/environments/environment.ts não existe"
+elif grep -qF 'https://porg-api.lynxpdv.cloud/api' "$ENV_PROD"; then
+  ok "V12 CA2: environment.ts contém https://porg-api.lynxpdv.cloud/api"
+else
+  fail "V12 CA2: environment.ts precisa conter https://porg-api.lynxpdv.cloud/api"
+fi
+
+for term in CRON_SECRET X-Cron-Secret InternalCronController render.yaml onrender.com; do
+  matches="$(git -C "$ROOT" grep -nF "$term" -- . ':!PLANO_IMPLEMENTACAO.md' ':!specs.json' ':!scripts/check-docs-vps.sh' || true)"
+  if [ -z "$matches" ]; then
+    ok "V12 CA2: nenhuma referência a '$term' fora de PLANO_IMPLEMENTACAO.md, specs.json e check-docs-vps.sh"
+  else
+    refs="$(printf '%s\n' "$matches" | cut -d: -f1,2 | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+    fail "V12 CA2: '$term' ainda aparece em: $refs"
+  fi
+done
+
+echo "== V12 T3 (CA3): docs/virada-vps.md e docs/arquitetura.md"
+DOC_VIRADA="$ROOT/docs/virada-vps.md"
+if [ ! -f "$DOC_VIRADA" ]; then
+  fail "V12 T3 (CA3): docs/virada-vps.md não existe"
+else
+  ok "V12 T3 (CA3): docs/virada-vps.md existe"
+
+  if grep -qE '(^|[^A-Za-z0-9_])T-5([^A-Za-z0-9_]|$)' "$DOC_VIRADA"; then
+    ok "V12 T3 (CA3): docs/virada-vps.md contém a marca T-5"
+  else
+    fail "V12 T3 (CA3): docs/virada-vps.md precisa conter a marca T-5"
+  fi
+
+  if grep -qE '(^|[^A-Za-z0-9_])T0([^A-Za-z0-9_]|$)' "$DOC_VIRADA"; then
+    ok "V12 T3 (CA3): docs/virada-vps.md contém a marca T0"
+  else
+    fail "V12 T3 (CA3): docs/virada-vps.md precisa conter a marca T0"
+  fi
+
+  if grep -qiE '^#+[[:space:]].*voltar[[:space:]]+atr(á|Á)s' "$DOC_VIRADA"; then
+    ok "V12 T3 (CA3): docs/virada-vps.md contém a seção 'Voltar atrás'"
+  else
+    fail "V12 T3 (CA3): docs/virada-vps.md precisa conter a seção 'Voltar atrás'"
+  fi
+fi
+
+DOC_ARQ="$ROOT/docs/arquitetura.md"
+if [ ! -f "$DOC_ARQ" ]; then
+  fail "V12 T3 (CA3): docs/arquitetura.md não existe"
+else
+  # Remove qualquer seção (e subseções) cujo título contenha 'Histórico', preservando o número da linha original.
+  arq_sem_historico="$(awk '
+    BEGIN { in_hist = 0; hist_level = 0; in_code = 0 }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      if (line ~ /^[[:space:]]*```/) {
+        in_code = !in_code
+        if (!in_hist) print NR ":" line
+        next
+      }
+      if (!in_code && line ~ /^#+[[:space:]]/) {
+        match(line, /^#+/)
+        cur = RLENGTH
+        if (in_hist && cur <= hist_level) {
+          in_hist = 0
+          hist_level = 0
+        }
+        low = tolower(line)
+        if (!in_hist && low ~ /hist(ó|Ó|o)rico/) {
+          in_hist = 1
+          hist_level = cur
+        }
+      }
+      if (!in_hist) print NR ":" line
+    }
+  ' "$DOC_ARQ")"
+
+  render_hits="$(printf '%s\n' "$arq_sem_historico" | grep -E '^[0-9]+:(.*[^A-Za-z0-9_])?Render([^A-Za-z0-9_]|$)' || true)"
+  if [ -z "$render_hits" ]; then
+    ok "V12 T3 (CA3): docs/arquitetura.md não contém 'Render' fora de seção 'Histórico'"
+  else
+    linhas="$(printf '%s\n' "$render_hits" | cut -d: -f1 | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+    fail "V12 T3 (CA3): docs/arquitetura.md ainda contém 'Render' fora de seção 'Histórico' (linha(s): $linhas)"
+  fi
+
+  supabase_auth_hits="$(printf '%s\n' "$arq_sem_historico" | grep -iF 'Supabase Auth' || true)"
+  if [ -z "$supabase_auth_hits" ]; then
+    ok "V12 T3 (CA3): docs/arquitetura.md não contém 'Supabase Auth' fora de seção 'Histórico'"
+  else
+    linhas="$(printf '%s\n' "$supabase_auth_hits" | cut -d: -f1 | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+    fail "V12 T3 (CA3): docs/arquitetura.md ainda contém 'Supabase Auth' fora de seção 'Histórico' (linha(s): $linhas)"
+  fi
+fi
+
 if [ "$failures" -gt 0 ]; then
-  echo "$failures verificação(ões) da V11 falharam"
+  echo "$failures verificação(ões) da VPS falharam"
   exit 1
 fi
-echo "docs/deploy-vps.md OK (V11)"
+echo "checagens da VPS OK (V11 + V12)"
