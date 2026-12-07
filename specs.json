@@ -5594,7 +5594,7 @@
         "V09",
         "V10"
       ],
-      "status": "em_andamento",
+      "status": "em_revisao",
       "nota": "Reescrita em 2026-12-07: o projeto do Supabase foi excluído (confirmado pelo Pedro), então a migração de dados e usuários saiu da etapa.",
       "criterios_de_aceite": [
         {

@@ -155,3 +155,48 @@ Ele restaura o último snapshot num Postgres descartável e compara as contagens
   (gerenciador de senhas da equipe), porque perder a `RESTIC_PASSWORD` torna os backups ilegíveis.
 - Guarde no cofre: senha do Postgres, `AUTH_JWT_PRIVATE_KEY`, `RESTIC_PASSWORD`, chaves do R2 e a chave SSH de deploy.
 - Rode `bash scripts/check-secrets.sh` antes de commitar.
+
+## 8. Primeira subida
+
+O banco começa vazio: não há dados nem usuários para migrar do Supabase. O Flyway cria as
+tabelas na primeira subida da API e a conta é criada de novo pelo app.
+
+Antes da virada, ensaie tudo na sua máquina com `bash scripts/test-primeira-subida.sh`: ele sobe
+o mesmo compose com o override `deploy/docker-compose.test.yml` (Mailpit no lugar do SMTP, API só
+em 127.0.0.1) e derruba tudo no fim, inclusive os volumes.
+
+1. **Gere a `AUTH_JWT_PRIVATE_KEY`** numa máquina com Node 18+ (uma chave nova, só da produção):
+
+   ```bash
+   node -e "crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']).then(k=>crypto.subtle.exportKey('jwk',k.privateKey)).then(j=>console.log(JSON.stringify({...j,kid:'k1',alg:'ES256',use:'sig'})))"
+   ```
+
+   Guarde a saída no cofre de segredos (seção 7). Nunca reaproveite a chave de teste.
+
+2. **Preencha o `.env`** em `/opt/porganization` a partir de `deploy/.env.example` (`chmod 600`):
+   `DB_PASSWORD` (senha forte nova), `AUTH_JWT_PRIVATE_KEY` (entre aspas simples, numa linha só),
+   `TRAEFIK_NETWORK` e `TRAEFIK_CERTRESOLVER` (seção 5), `FRONTEND_ORIGIN`, `APP_URL` e o SMTP
+   (`MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`).
+
+3. **Suba o stack** com o compose da VPS e espere a API ficar healthy:
+
+   ```bash
+   cd /opt/porganization
+   docker compose pull
+   docker compose up -d --wait
+   docker compose ps
+   ```
+
+   Confira `https://porg-api.lynxpdv.cloud/api/health` (deve responder `UP`).
+
+4. **Crie a conta pelo app**, na tela de cadastro, com o seu e-mail e uma senha nova.
+
+5. **Confirme a conta pelo link do e-mail.** Se o SMTP não funcionar no primeiro dia, confirme
+   direto no banco com o script do repositório (ele não imprime hash nem token):
+
+   ```bash
+   bash deploy/confirmar-conta.sh <seu-email>
+   ```
+
+   Ele sai 0 se confirmou ou se a conta já estava confirmada, e sai diferente de 0 se não existe
+   conta com esse e-mail. Depois disso o login funciona.

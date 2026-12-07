@@ -3224,7 +3224,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       "scripts/check-docs-vps.sh"
     ],
     "dependencias": ["V02", "V03", "V09", "V10"],
-    "status": "em_andamento",
+    "status": "em_revisao",
     "nota": "Reescrita em 2026-12-07: o projeto do Supabase foi excluído (confirmado pelo Pedro), então a migração de dados e usuários saiu da etapa.",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Com o compose da VPS mais o override de teste e um Postgres vazio, a imagem de produção sobe healthy, o flyway_schema_history tem todas as versões de V1 à última sem linha de baseline e o banco não tem schemas do Supabase (auth, storage)." },
