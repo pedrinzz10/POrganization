@@ -58,6 +58,72 @@ else
     else
       fail "T4 (CA4): seção 'Primeira subida' precisa citar confirmar-conta.sh"
     fi
+
+    # Junta linhas continuadas com barra invertida (\) para aceitar comandos quebrados.
+    section_joined="$(printf '%s\n' "$section_text" | awk '
+      {
+        sub(/\r$/, "")
+        if (sub(/[[:space:]]*\\[[:space:]]*$/, "")) {
+          buf = buf $0 " "
+        } else {
+          print buf $0
+          buf = ""
+        }
+      }
+      END { if (buf != "") print buf }
+    ')"
+
+    if printf '%s\n' "$section_joined" | grep -qE '(^|[[:space:]`])scp[[:space:]].*deploy/confirmar-conta\.sh'; then
+      ok "T4 (CA4): seção 'Primeira subida' tem scp copiando deploy/confirmar-conta.sh"
+    else
+      fail "T4 (CA4): seção 'Primeira subida' precisa ter comando scp copiando deploy/confirmar-conta.sh para a VPS"
+    fi
+
+    if printf '%s\n' "$section_joined" | awk '
+      BEGIN { in_code = 0; block_opt = 0; block_confirm = 0; found = 0 }
+      /^[[:space:]]*```/ {
+        in_code = !in_code
+        block_opt = 0
+        block_confirm = 0
+        next
+      }
+      /(^|[[:space:]`])scp[[:space:]]/ { next }
+      {
+        has_opt = ($0 ~ /\/opt\/porganization/)
+        has_confirm = ($0 ~ /confirmar-conta\.sh/ && $0 !~ /deploy\/confirmar-conta\.sh/)
+        if (has_opt && has_confirm) {
+          found = 1
+        }
+        if (in_code) {
+          if (has_opt) block_opt = 1
+          if (has_confirm) block_confirm = 1
+          if (block_opt && block_confirm) found = 1
+        }
+      }
+      END { exit(found ? 0 : 1) }
+    '; then
+      ok "T4 (CA4): seção 'Primeira subida' executa confirmar-conta.sh a partir de /opt/porganization"
+    else
+      fail "T4 (CA4): seção 'Primeira subida' precisa mostrar a execução de confirmar-conta.sh junto de /opt/porganization"
+    fi
+
+    if printf '%s\n' "$section_joined" | grep -qE 'docker[[:space:]]+login[[:space:]]+ghcr\.io'; then
+      ok "T4 (CA4): seção 'Primeira subida' inclui docker login ghcr.io"
+    else
+      fail "T4 (CA4): seção 'Primeira subida' precisa incluir docker login ghcr.io antes do pull"
+    fi
+
+    if printf '%s\n' "$section_text" | grep -qiE 'MAIL_USERNAME.*obrigat|obrigat.*MAIL_USERNAME'; then
+      ok "T4 (CA4): seção 'Primeira subida' avisa que MAIL_USERNAME é obrigatório"
+    else
+      fail "T4 (CA4): seção 'Primeira subida' precisa deixar claro na linha de MAIL_USERNAME que ele é obrigatório"
+    fi
+
+    if printf '%s\n' "$section_joined" | grep -qE 'docker[[:space:]]+compose[[:space:]]+logs[[:space:]]+([^[:space:]]+[[:space:]]+)*porg-api'; then
+      ok "T4 (CA4): seção 'Primeira subida' orienta a conferir docker compose logs porg-api"
+    else
+      fail "T4 (CA4): seção 'Primeira subida' precisa orientar a conferir docker compose logs porg-api se o e-mail não chegar"
+    fi
   else
     fail "T4 (CA4): docs/deploy-vps.md não contém a seção 'Primeira subida'"
   fi
