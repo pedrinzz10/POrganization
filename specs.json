@@ -5077,7 +5077,8 @@
         "backend/src/main/resources/templates/email/redefinir-senha.html"
       ],
       "dependencias": [
-        "V01"
+        "V01",
+        "V02"
       ],
       "status": "pendente",
       "criterios_de_aceite": [
@@ -5330,7 +5331,7 @@
         "I08",
         "T05"
       ],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
@@ -5581,7 +5582,8 @@
       ],
       "dependencias": [
         "V01",
-        "V03"
+        "V03",
+        "V04"
       ],
       "status": "pendente",
       "criterios_de_aceite": [
