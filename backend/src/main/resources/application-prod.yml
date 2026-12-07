@@ -1,14 +1,15 @@
-# Perfil prod (Render): valores só em variáveis de ambiente do painel do Render.
+# Perfil prod (VPS): valores só em variáveis de ambiente do container (deploy/.env na VPS).
 spring:
   datasource:
+    # Postgres local na rede interna do Docker, sem SSL (ex.: jdbc:postgresql://porg-postgres:5432/porganization)
     url: ${DB_URL}
     username: ${DB_USER}
     password: ${DB_PASSWORD}
     hikari:
-      # O session pooler do Supabase no plano gratuito aceita poucas conexões por projeto
+      # Postgres pequeno (512 MB) e API de 1 vCPU: poucas conexões bastam
       maximum-pool-size: 5
 
 server:
-  # O Render termina o HTTPS e repassa X-Forwarded-*; assim URLs geradas saem com https
+  # O Traefik termina o HTTPS e repassa X-Forwarded-*; assim URLs geradas saem com https
   forward-headers-strategy: framework
   shutdown: graceful

@@ -5384,7 +5384,7 @@
         "backend/src/test/java/com/porganization/FlywayCleanDatabaseIT.java"
       ],
       "dependencias": [],
-      "status": "pendente",
+      "status": "concluida",
       "criterios_de_aceite": [
         {
           "id": "CA1",
