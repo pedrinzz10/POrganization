@@ -1,5 +1,6 @@
 package com.porganization.auth;
 
+import com.porganization.common.MaxUtf8Bytes;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -21,7 +22,8 @@ public class AuthSignupController {
             @NotBlank(message = "informe o e-mail") @Email(message = "e-mail inválido")
             @Size(max = 254, message = "e-mail muito longo") String email,
             @NotBlank(message = "informe a senha")
-            @Size(min = 8, max = 72, message = "a senha deve ter de 8 a 72 caracteres")
+            @Size(min = 8, message = "a senha deve ter no mínimo 8 caracteres")
+            @MaxUtf8Bytes(value = 72, message = "a senha é longa demais (máximo de 72 bytes)")
             @Pattern(regexp = "^(?=.*\\p{L})(?=.*\\d).*$", message = "a senha deve ter ao menos uma letra e um número")
             String password) {
     }

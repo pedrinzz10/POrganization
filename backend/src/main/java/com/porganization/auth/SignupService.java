@@ -1,6 +1,7 @@
 package com.porganization.auth;
 
 import java.time.Clock;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -47,7 +48,7 @@ public class SignupService {
             return;
         }
         String hash = passwordEncoder.encode(password);
-        String token;
+        EmailTokenService.IssuedToken token;
         try {
             token = tx.execute(status -> {
                 AppUser user = new AppUser(UUID.randomUUID(), email, hash, clock.instant());
@@ -55,7 +56,7 @@ public class SignupService {
                     user.confirmEmail(clock.instant());
                 }
                 users.saveAndFlush(user);
-                return requireEmailConfirmation ? tokens.createConfirmToken(user.getId()) : null;
+                return requireEmailConfirmation ? tokens.issueConfirmToken(user.getId()) : null;
             });
         } catch (DataIntegrityViolationException e) {
             // Cadastro concorrente com o mesmo e-mail
@@ -63,7 +64,7 @@ public class SignupService {
             return;
         }
         if (token != null) {
-            deliver(() -> mailer.sendConfirmation(email, token));
+            deliver(() -> mailer.sendConfirmation(email, token.token()));
         }
     }
 
@@ -74,8 +75,12 @@ public class SignupService {
         if (user.isEmpty() || !requireEmailConfirmation) {
             return;
         }
-        String token = tokens.createConfirmToken(user.get().getId());
-        deliver(() -> mailer.sendConfirmation(user.get().getEmail(), token));
+        UUID userId = user.get().getId();
+        EmailTokenService.IssuedToken token = tokens.issueConfirmToken(userId);
+        // Só invalida os links anteriores se o novo e-mail saiu
+        if (deliver(() -> mailer.sendConfirmation(user.get().getEmail(), token.token()))) {
+            tokens.invalidateOtherConfirmTokens(userId, token.id());
+        }
     }
 
     private void notifyExisting(String email) {
@@ -85,15 +90,17 @@ public class SignupService {
     }
 
     // Falha de SMTP não pode mudar a resposta (anti-enumeração); o log não leva token nem senha
-    private void deliver(Runnable send) {
+    private boolean deliver(Runnable send) {
         try {
             send.run();
+            return true;
         } catch (RuntimeException e) {
             log.error("Falha ao enviar e-mail de cadastro: {}", e.getClass().getSimpleName());
+            return false;
         }
     }
 
     private static String normalize(String email) {
-        return email.trim().toLowerCase();
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 }
