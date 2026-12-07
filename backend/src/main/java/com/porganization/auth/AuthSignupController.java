@@ -18,13 +18,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/auth")
 public class AuthSignupController {
 
+    // Regra de senha compartilhada com a redefinição: ao menos uma letra e um número
+    static final String PASSWORD_REGEX = "^(?=.*\\p{L})(?=.*\\d).*$";
+
     public record SignupRequest(
             @NotBlank(message = "informe o e-mail") @Email(message = "e-mail inválido")
             @Size(max = 254, message = "e-mail muito longo") String email,
             @NotBlank(message = "informe a senha")
             @Size(min = 8, message = "a senha deve ter no mínimo 8 caracteres")
             @MaxUtf8Bytes(value = 72, message = "a senha é longa demais (máximo de 72 bytes)")
-            @Pattern(regexp = "^(?=.*\\p{L})(?=.*\\d).*$", message = "a senha deve ter ao menos uma letra e um número")
+            @Pattern(regexp = PASSWORD_REGEX, message = "a senha deve ter ao menos uma letra e um número")
             String password) {
     }
 
