@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
-/** E-mails do cadastro (mesmo SMTP do EmailChannel: MAIL_HOST, MAIL_FROM etc.). */
+/** E-mails do cadastro e da redefinição de senha (mesmo SMTP do EmailChannel: MAIL_HOST, MAIL_FROM etc.). */
 @Component
 public class AuthMailer {
 
@@ -33,6 +33,11 @@ public class AuthMailer {
 
     public void sendAccountExists(String to) {
         send(to, "Você já tem uma conta no POrganization", "email/conta-existente", appUrl);
+    }
+
+    public void sendPasswordReset(String to, String token) {
+        send(to, "Redefina sua senha no POrganization", "email/redefinir-senha",
+                appUrl + "/redefinir-senha?token=" + token);
     }
 
     private void send(String to, String subject, String template, String link) {
