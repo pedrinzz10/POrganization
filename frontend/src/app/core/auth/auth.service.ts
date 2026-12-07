@@ -180,20 +180,24 @@ export class AuthService {
     return { needsEmailConfirmation: true };
   }
 
-  async confirmEmail(_token: string): Promise<void> {
-    throw new Error('não implementado');
+  /** Confirma o e-mail pelo token do link (POST /api/auth/confirm). */
+  async confirmEmail(token: string): Promise<void> {
+    await this.postPublico('confirm', { token });
   }
 
-  async resendConfirmation(_email: string): Promise<void> {
-    throw new Error('não implementado');
+  /** Pede outro e-mail de confirmação; a API responde igual exista ou não a conta. */
+  async resendConfirmation(email: string): Promise<void> {
+    await this.postPublico('resend-confirmation', { email });
   }
 
-  async forgotPassword(_email: string): Promise<void> {
-    throw new Error('não implementado');
+  /** Pede o link de redefinição de senha; a API responde igual exista ou não a conta. */
+  async forgotPassword(email: string): Promise<void> {
+    await this.postPublico('forgot', { email });
   }
 
-  async resetPassword(_token: string, _password: string): Promise<void> {
-    throw new Error('não implementado');
+  /** Troca a senha usando o token do link (POST /api/auth/reset). */
+  async resetPassword(token: string, password: string): Promise<void> {
+    await this.postPublico('reset', { token, password });
   }
 
   /** Sai na hora: apaga a sessão local e vai para /login; a API é avisada em segundo plano. */
@@ -211,6 +215,15 @@ export class AuthService {
     this.http
       .post(`${this.api}/logout`, { refreshToken }, { context: semAuth() })
       .subscribe({ error: () => undefined });
+  }
+
+  /** POST público em /api/auth/* (sem Bearer); o erro sai traduzido para português. */
+  private async postPublico(caminho: string, corpo: object): Promise<void> {
+    try {
+      await firstValueFrom(this.http.post(`${this.api}/${caminho}`, corpo, { context: semAuth() }));
+    } catch (e) {
+      throw traduzir(e);
+    }
   }
 
   private salvar(sessao: SessaoSalva | null): void {

@@ -5277,7 +5277,7 @@
         "V05"
       ],
       "conceito_angular": "withComponentInputBinding: o parâmetro ?token= da URL chega direto num input() do componente, sem injetar ActivatedRoute.",
-      "status": "em_andamento",
+      "status": "em_revisao",
       "criterios_de_aceite": [
         {
           "id": "CA1",
