@@ -3013,7 +3013,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       "backend/src/main/resources/templates/email/redefinir-senha.html"
     ],
     "dependencias": ["V01", "V02"],
-    "status": "em_revisao",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "POST /api/auth/forgot responde 202 com o mesmo corpo para e-mail cadastrado e não cadastrado; só o cadastrado recebe e-mail, com link para /redefinir-senha?token=." },
       { "id": "CA2", "descricao": "POST /api/auth/reset com token válido e senha forte responde 204; o login com a senha nova funciona e com a antiga dá 401." },
