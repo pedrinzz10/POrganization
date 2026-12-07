@@ -2980,7 +2980,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras; V02
       "backend/src/main/java/com/porganization/common/GlobalExceptionHandler.java"
     ],
     "dependencias": ["V01"],
-    "status": "em_andamento",
+    "status": "em_revisao",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Login com e-mail (sem diferenciar maiúsculas) e senha corretos de usuário confirmado responde 200 com accessToken aceito por GET /api/me, expiresIn 900, refreshToken e user {id, email}." },
       { "id": "CA2", "descricao": "Senha errada e e-mail inexistente respondem o mesmo 401 code invalid_credentials; usuário não confirmado com senha certa responde 403 code email_not_confirmed." },

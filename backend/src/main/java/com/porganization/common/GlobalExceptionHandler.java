@@ -1,5 +1,6 @@
 package com.porganization.common;
 
+import com.porganization.auth.SessionService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             404, "Não encontrado",
             405, "Método não permitido",
             409, "Conflito",
+            429, "Muitas tentativas",
             415, "Tipo de conteúdo não suportado",
             500, "Erro interno");
 
@@ -70,6 +72,29 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     ProblemDetail handleAccessDenied(AccessDeniedException ex) {
         return problem(HttpStatus.FORBIDDEN, "Você não tem acesso a este recurso.");
+    }
+
+    @ExceptionHandler(SessionService.InvalidCredentialsException.class)
+    ProblemDetail handleInvalidCredentials(SessionService.InvalidCredentialsException ex) {
+        return withCode(problem(HttpStatus.UNAUTHORIZED, ex.getMessage()), "invalid_credentials");
+    }
+
+    @ExceptionHandler(SessionService.InvalidRefreshTokenException.class)
+    ProblemDetail handleInvalidRefreshToken(SessionService.InvalidRefreshTokenException ex) {
+        return withCode(problem(HttpStatus.UNAUTHORIZED, ex.getMessage()), "invalid_refresh_token");
+    }
+
+    @ExceptionHandler(SessionService.EmailNotConfirmedException.class)
+    ProblemDetail handleEmailNotConfirmed(SessionService.EmailNotConfirmedException ex) {
+        return withCode(problem(HttpStatus.FORBIDDEN, ex.getMessage()), "email_not_confirmed");
+    }
+
+    @ExceptionHandler(SessionService.TooManyAttemptsException.class)
+    ResponseEntity<ProblemDetail> handleTooManyAttempts(SessionService.TooManyAttemptsException ex) {
+        long seconds = Math.max(1, (ex.getRetryAfter().toMillis() + 999) / 1000);
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds))
+                .body(withCode(problem(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage()), "too_many_attempts"));
     }
 
     @ExceptionHandler(Exception.class)
@@ -127,6 +152,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Um ou mais campos são inválidos.");
         problem.setProperty("errors", errors);
         return ResponseEntity.badRequest().headers(headers).body(problem);
+    }
+
+    private static ProblemDetail withCode(ProblemDetail problem, String code) {
+        problem.setProperty("code", code);
+        return problem;
     }
 
     private static ProblemDetail problem(HttpStatus status, String detail) {
