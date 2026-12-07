@@ -168,8 +168,10 @@ em 127.0.0.1) e derruba tudo no fim, inclusive os volumes.
 1. **Copie os arquivos para a VPS** antes do primeiro deploy. Da sua máquina, na raiz do
    repositório, com o usuário `deploy` da seção 1:
 
+   Crie a pasta como root, na mesma sessão da seção 1 (o `deploy` não tem senha para o `sudo`):
+   `install -d -o deploy -g deploy /opt/porganization`. Depois, da sua máquina:
+
    ```bash
-   ssh deploy@<IP_DA_VPS> 'sudo install -d -o deploy -g deploy /opt/porganization'
    scp deploy/docker-compose.yml deploy/deploy.sh deploy/confirmar-conta.sh \
      deploy@<IP_DA_VPS>:/opt/porganization/
    ```
