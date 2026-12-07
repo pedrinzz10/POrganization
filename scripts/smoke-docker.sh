@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Spec B11 (T1): a imagem Docker do backend sobe com o perfil prod e responde /api/health.
+# Spec V08 (T3): o java do container roda com MaxRAMPercentage=65, UseSerialGC e TieredStopAtLevel=1.
 # Sobe um Postgres descartável numa rede Docker isolada e remove tudo no final.
 # Uso: bash scripts/smoke-docker.sh
 set -euo pipefail
@@ -70,5 +71,15 @@ echo "ok: /api/health -> $body"
 status="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/api/me")"
 if [ "$status" != "401" ]; then echo "FALHA: /api/me sem token respondeu $status"; exit 1; fi
 echo "ok: /api/me sem token -> 401"
+
+echo "== flags da JVM do container (VPS: 768 MB, 1 vCPU)"
+# Comando real do processo 1 do container, não só o ENTRYPOINT declarado
+cmdline="$(docker exec "$API" sh -c 'tr "\000" " " < /proc/1/cmdline')"
+for flag in -XX:MaxRAMPercentage=65 -XX:+UseSerialGC -XX:TieredStopAtLevel=1; do
+  if [[ " $cmdline " != *" $flag "* ]]; then
+    echo "FALHA: o comando java do container não tem $flag: $cmdline"; exit 1
+  fi
+done
+echo "ok: $cmdline"
 
 echo "imagem OK"
