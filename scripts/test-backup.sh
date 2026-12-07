@@ -270,7 +270,9 @@ else
   fi
 
   # (b) retenção real agrupada por tag (não por caminho): 9 dumps com nomes e datas distintas
-  # + 1 backup novo = 10 snapshots; política 7d/4w/6m deve remover os 3 excedentes e manter 7.
+  # + 1 backup novo = 10 snapshots; com --keep-daily 7 --keep-weekly 4 --keep-monthly 6,
+  # o restic preserva também o snapshot mais antigo (2025-01-01) quando os buckets semanais/
+  # mensais não estão cheios, mantendo 8 snapshots e removendo os excedentes (02 e 03).
   mkdir -p "$TMP/retention-repo" "$TMP/retention-seed"
   RESTIC_REPOSITORY="$TMP/retention-repo" restic init >/dev/null
   for day in 01 02 03 04 05 06 07 08 09; do
@@ -286,11 +288,14 @@ else
   if [ "$code" -ne 0 ]; then
     fail "T1 (CA1): porg-backup.sh falhou no teste de retenção real (exit $code): $out"
   else
-    snaps_retained="$(RESTIC_REPOSITORY="$TMP/retention-repo" count_snapshots)"
-    if [ "$snaps_retained" = "7" ]; then
-      ok "T1 (CA1): retenção real agrupou snapshots de caminhos distintos por tag e reduziu de 10 para 7"
+    retained_json="$(RESTIC_REPOSITORY="$TMP/retention-repo" restic snapshots --json)"
+    snaps_retained="$(printf '%s\n' "$retained_json" | { grep -o '"short_id"' || true; } | wc -l | tr -d ' ')"
+    if [ "$snaps_retained" = "8" ] \
+      && ! printf '%s\n' "$retained_json" | grep -q 'porg-20250102-033000\.dump' \
+      && ! printf '%s\n' "$retained_json" | grep -q 'porg-20250103-033000\.dump'; then
+      ok "T1 (CA1): retenção real agrupou snapshots de caminhos distintos por tag, manteve 8 e removeu excedentes (02 e 03)"
     else
-      fail "T1 (CA1): retenção real deveria agrupar por tag e manter 7 snapshots (de 10 com nomes distintos), mas manteve $snaps_retained"
+      fail "T1 (CA1): retenção real deveria agrupar por tag, manter 8 snapshots (de 10) e remover 2025-01-02/03 (manteve $snaps_retained)"
     fi
   fi
 
