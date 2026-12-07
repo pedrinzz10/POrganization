@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.icegreen.greenmail.junit5.GreenMailExtension;
@@ -15,6 +16,7 @@ import jakarta.mail.Address;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -36,10 +39,11 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Revisão da V04, achado 1 nas outras portas: 'ſ' (U+017F) e 'ı' (U+0131) já são minúsculas em
- * Java, mas o upper() do Postgres os leva a 'S' e 'I'. A unicidade do e-mail é por lower(email)
- * (app_users_email_lower_uk), então pedro.ſilva@x.com é outro endereço e não pode achar a conta
- * de pedro.silva@x.com no login, no cadastro nem no reenvio da confirmação.
+ * Revisão da V04, achado 1 nas outras portas e normalização do e-mail no login:
+ * 'ſ' (U+017F) e 'ı' (U+0131) já são minúsculas em Java, mas o upper() do Postgres os leva a 'S'
+ * e 'I'; 'İ' (U+0130) vira 'i' + U+0307 no toLowerCase(Locale.ROOT) do Java, mas lower('İ') = 'i'
+ * no Postgres. O login precisa normalizar com trim + toLowerCase(Locale.ROOT), como o cadastro e
+ * o forgot, antes de buscar a conta e de contar as falhas no limitador.
  */
 class EmailVariantesUnicodeIT extends IntegrationTest {
 
@@ -109,6 +113,71 @@ class EmailVariantesUnicodeIT extends IntegrationTest {
     }
 
     @Test
+    void loginComIMaiusculoComPontoNaoAchaAContaEResponde401InvalidCredentials() throws Exception {
+        String real = "pedro.silva.iponto@x.com";
+        String variante = "pedro.sİlva.iponto@x.com"; // İ = U+0130
+        assertVarianteColideNoLowerDoPostgresMasNaoNoJava(variante, real);
+        criarUsuario(real, "senha1234", true);
+        String corpoDeContaInexistente = loginComCorpo("ninguem-iponto@x.com", "senha1234", 401);
+
+        assertThat(loginComCorpo(variante, "senha1234", 401))
+                .as("login com %s e a senha certa de %s deve responder o mesmo 401 invalid_credentials de conta inexistente",
+                        variante, real)
+                .isEqualTo(corpoDeContaInexistente);
+
+        // Controle: o endereço gravado com a mesma senha entra
+        loginComCorpo(real, "senha1234", 200);
+    }
+
+    @Test
+    void bloqueioAposCincoFalhasNaoEhContornadoPorVariantesDoEmail() throws Exception {
+        String real = "pedro.silva.bloqueio-" + UUID.randomUUID() + "@x.com";
+        String varianteIPonto = real.replaceFirst("silva", "sİlva"); // İ = U+0130
+        String maiusculas = real.toUpperCase(Locale.ROOT);
+        String comEspacos = " " + real + " ";
+        assertVarianteColideNoLowerDoPostgresMasNaoNoJava(varianteIPonto, real);
+        criarUsuario(real, "senha1234", true);
+        clock.setInstant(Instant.now());
+
+        String corpoDeContaInexistente = loginComCorpo("ninguem-bloqueio@x.com", "senha1234", 401);
+
+        for (int i = 0; i < 5; i++) {
+            loginComCorpo(real, "senhaErrada" + i, 401);
+        }
+
+        // Endereço bloqueado e equivalentes após normalização (maiúsculas e espaços) recebem 429
+        assertLoginBloqueado429(real, "senha1234");
+        assertLoginBloqueado429(maiusculas, "senha1234");
+        assertLoginBloqueado429(comEspacos, "senha1234");
+
+        // Variantes Unicode são outros endereços após normalização e recebem 401 (não acham a conta)
+        for (String varianteUnicode : List.of(
+                varianteIPonto,
+                real.replaceFirst("silva", "ſilva"),
+                real.replaceFirst("silva", "sılva"))) {
+            assertThat(loginComCorpo(varianteUnicode, "senha1234", 401))
+                    .as("variante Unicode %s não pode entrar na conta bloqueada %s", varianteUnicode, real)
+                    .isEqualTo(corpoDeContaInexistente);
+        }
+    }
+
+    @Test
+    void loginComEspacosEMaiusculasNoEmailContinuaEntrando200() throws Exception {
+        String real = "pedro.silva.espacos@x.com";
+        AppUser pedro = criarUsuario(real, "senha1234", true);
+
+        mockMvc.perform(post("/api/auth/login")
+                        .with(ipUnico())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", " Pedro.Silva.Espacos@X.com ", "password", "senha1234"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isString())
+                .andExpect(jsonPath("$.refreshToken").isString())
+                .andExpect(jsonPath("$.user.id").value(pedro.getId().toString()))
+                .andExpect(jsonPath("$.user.email").value(real));
+    }
+
+    @Test
     void cadastroComVarianteUnicodeDeEmailExistenteNaoOTrataComoContaExistente() throws Exception {
         String real = "pedro.silva.cadastro@x.com";
         String variante = "pedro.ſilva.cadastro@x.com";
@@ -162,6 +231,41 @@ class EmailVariantesUnicodeIT extends IntegrationTest {
                 Boolean.class, variante, real))
                 .as("premissa: lower('%s') <> lower('%s') no Postgres", variante, real)
                 .isFalse();
+    }
+
+    // Premissa: no Postgres lower('İ') = 'i', mas em Java "İ".toLowerCase(Locale.ROOT) vira
+    // "i" + U+0307, que não colide com 'i' no lower() do Postgres
+    private void assertVarianteColideNoLowerDoPostgresMasNaoNoJava(String variante, String real) {
+        String normalizadaNoJava = variante.toLowerCase(Locale.ROOT);
+        assertThat(normalizadaNoJava).isNotEqualTo(real);
+        assertThat(jdbc.queryForObject("select lower(cast(? as text)) = lower(cast(? as text))",
+                Boolean.class, variante, real))
+                .as("premissa: lower('%s') = lower('%s') no Postgres", variante, real)
+                .isTrue();
+        assertThat(jdbc.queryForObject("select lower(cast(? as text)) = lower(cast(? as text))",
+                Boolean.class, normalizadaNoJava, real))
+                .as("premissa: após toLowerCase(Locale.ROOT), lower('%s') <> lower('%s') no Postgres",
+                        normalizadaNoJava, real)
+                .isFalse();
+    }
+
+    private void assertLoginBloqueado429(String email, String senha) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .with(ipUnico())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", senha))))
+                .andReturn();
+        String corpo = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(result.getResponse().getStatus())
+                .as("status do login bloqueado de %s", email)
+                .isEqualTo(429);
+        assertThat(result.getResponse().getContentType())
+                .as("Content-Type do 429 de %s", email)
+                .startsWith(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        assertThat((String) JsonPath.read(corpo, "$.code")).isEqualTo("too_many_attempts");
+        String retryAfter = result.getResponse().getHeader(HttpHeaders.RETRY_AFTER);
+        assertThat(retryAfter).as("Retry-After de %s", email).isNotNull();
+        assertThat(Long.parseLong(retryAfter)).isPositive().isLessThanOrEqualTo(900L);
     }
 
     private AppUser criarUsuario(String email, String senha, boolean confirmado) {
