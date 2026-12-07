@@ -13,8 +13,7 @@ set_tag() {
   if [ -f .env ] && grep -q '^IMAGE_TAG=' .env; then
     sed -i.bak "s|^IMAGE_TAG=.*|IMAGE_TAG=$1|" .env && rm -f .env.bak
   else
-    printf 'IMAGE_TAG=%s
-' "$1" >> .env
+    printf 'IMAGE_TAG=%s\n' "$1" >> .env
   fi
 }
 
@@ -37,12 +36,10 @@ subir() {
 }
 
 OLD_TAG=""
-[ -f .current_tag ] && OLD_TAG="$(tr -d ' 	
-' < .current_tag)"
+[ -f .current_tag ] && OLD_TAG="$(tr -d ' \t\r\n' < .current_tag)"
 
 echo "Deploy da tag $NEW_TAG (anterior: ${OLD_TAG:-nenhuma})"
-if subir "$NEW_TAG" && printf '%s
-' "$NEW_TAG" > .current_tag; then
+if subir "$NEW_TAG" && printf '%s\n' "$NEW_TAG" > .current_tag; then
   echo "OK: $NEW_TAG saudável"
   exit 0
 fi
