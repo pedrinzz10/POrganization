@@ -41,14 +41,17 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
+# Chave EC P-256 descartável só deste teste de fumaça
+AUTH_KEY=$(node -e "crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']).then(k=>crypto.subtle.exportKey('jwk',k.privateKey)).then(j=>console.log(JSON.stringify({...j,kid:'smoke',alg:'ES256',use:'sig'})))")
+
 docker run -d --name "$API" --network "$NET" -p "$PORT:8080" \
   -e SPRING_PROFILES_ACTIVE=prod \
   -e PORT=8080 \
   -e DB_URL="jdbc:postgresql://$DB:5432/postgres" \
   -e DB_USER=postgres \
   -e DB_PASSWORD="$DB_PASS" \
-  -e SUPABASE_JWKS_URI=http://localhost:9/auth/v1/.well-known/jwks.json \
-  -e SUPABASE_ISSUER=http://localhost:9/auth/v1 \
+  -e AUTH_JWT_PRIVATE_KEY="$AUTH_KEY" \
+  -e AUTH_ISSUER=http://localhost:8080 \
   -e FRONTEND_ORIGIN=https://porganization.vercel.app \
   "$IMAGE" >/dev/null
 

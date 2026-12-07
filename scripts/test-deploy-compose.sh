@@ -230,6 +230,26 @@ else
     fail "T2 (CA2): porg-api deve definir INTERNAL_DISPATCH=\"true\" (encontrado: '$api_internal_dispatch')"
   fi
 
+  # Login próprio (V01): a API não sobe sem a chave e o issuer; o Supabase não é mais lido
+  for var in AUTH_JWT_PRIVATE_KEY AUTH_ISSUER; do
+    if jq -e --arg v "$var" '.services["porg-api"].environment | has($v)' "$COMPOSE_JSON" >/dev/null; then
+      ok "T2 (CA2): porg-api recebe $var"
+    else
+      fail "T2 (CA2): porg-api deve receber $var (a API não sobe sem ela)"
+    fi
+    if grep -qE "^${var}=" "$ENV_EXAMPLE"; then
+      ok "T2 (CA2): deploy/.env.example declara $var"
+    else
+      fail "T2 (CA2): deploy/.env.example deve declarar $var"
+    fi
+  done
+  supabase_vars="$(jq -r '.services["porg-api"].environment | keys[] | select(startswith("SUPABASE_"))' "$COMPOSE_JSON" | tr -d '\r')"
+  if [ -z "$supabase_vars" ] && ! grep -qE '^SUPABASE_' "$ENV_EXAMPLE"; then
+    ok "T2 (CA2): nada de SUPABASE_* no compose nem no .env.example"
+  else
+    fail "T2 (CA2): SUPABASE_* não é mais lido pela API (encontrado: ${supabase_vars:-no .env.example})"
+  fi
+
   for svc in porg-postgres porg-api; do
     has_mem="$(jq -r --arg s "$svc" '(.services[$s].mem_limit // 0) | tostring | tonumber > 0' "$COMPOSE_JSON" 2>/dev/null | tr -d '\r' || echo "false")"
     has_hc="$(jq -r --arg s "$svc" '(.services[$s].healthcheck.test // []) | length > 0' "$COMPOSE_JSON" | tr -d '\r')"

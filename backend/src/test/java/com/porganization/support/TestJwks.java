@@ -6,41 +6,34 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
-import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
-import com.sun.net.httpserver.HttpServer;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
 
 /**
- * Faz o papel do Supabase Auth nos testes: publica um JWKS local com uma chave EC P-256
- * (mesmo algoritmo das JWT Signing Keys do Supabase) e assina tokens com ela.
- * O JwtDecoder real da aplicação aponta para este JWKS (ver IntegrationTest).
+ * Chave EC P-256 de teste: a aplicação a recebe em AUTH_JWT_PRIVATE_KEY (ver IntegrationTest) e
+ * este helper assina tokens com ela, como a própria API faria.
  */
 public final class TestJwks {
 
-    public static final String ISSUER = "https://projeto-teste.supabase.co/auth/v1";
+    public static final String ISSUER = "https://porg-api.teste";
     public static final String AUDIENCE = "authenticated";
 
     private static final ECKey KEY = generateKey("chave-de-teste");
-    private static final HttpServer SERVER = startServer();
 
     private TestJwks() {
     }
 
-    public static String jwksUri() {
-        return "http://localhost:" + SERVER.getAddress().getPort() + "/auth/v1/.well-known/jwks.json";
+    /** Chave privada em JWK JSON, para a variável AUTH_JWT_PRIVATE_KEY. */
+    public static String privateKeyJson() {
+        return KEY.toJSONString();
     }
 
-    /** Token válido como o Supabase emitiria para o usuário. */
+    /** Token válido para o usuário. */
     public static String token(UUID userId, String email) {
         return builder(userId).claim("email", email).sign();
     }
@@ -108,24 +101,6 @@ public final class TestJwks {
         try {
             return new ECKeyGenerator(Curve.P_256).keyID(keyId).generate();
         } catch (JOSEException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static HttpServer startServer() {
-        try {
-            HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-            byte[] body = new JWKSet(KEY.toPublicJWK()).toString().getBytes(StandardCharsets.UTF_8);
-            server.createContext("/auth/v1/.well-known/jwks.json", exchange -> {
-                exchange.getResponseHeaders().add("Content-Type", "application/json");
-                exchange.sendResponseHeaders(200, body.length);
-                try (OutputStream out = exchange.getResponseBody()) {
-                    out.write(body);
-                }
-            });
-            server.start();
-            return server;
-        } catch (IOException e) {
             throw new IllegalStateException(e);
         }
     }

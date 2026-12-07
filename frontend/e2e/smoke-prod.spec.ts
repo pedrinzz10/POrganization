@@ -19,7 +19,7 @@ test.describe('smoke de produção', () => {
     await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible();
   });
 
-  // B11 T3 (CA3): login real no Supabase e chamada autenticada à API no Render
+  // B11 T3 (CA3): login real pela API e chamada autenticada à API na VPS
   test('login em produção chega em /hoje e /api/me responde 200', async ({ page }) => {
     test.skip(!API_URL || !EMAIL || !PASSWORD, 'defina PROD_API_URL, E2E_USER_EMAIL e E2E_USER_PASSWORD');
 
@@ -31,8 +31,8 @@ test.describe('smoke de produção', () => {
 
     // Usa o mesmo token que o app guardou no localStorage
     const token = await page.evaluate(() => {
-      const chave = Object.keys(localStorage).find((k) => k.startsWith('sb-') && k.endsWith('-auth-token'));
-      return chave ? (JSON.parse(localStorage.getItem(chave)!) as { access_token: string }).access_token : null;
+      const salva = localStorage.getItem('porg-session');
+      return salva ? (JSON.parse(salva) as { accessToken: string }).accessToken : null;
     });
     expect(token).toBeTruthy();
 

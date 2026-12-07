@@ -6,8 +6,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -75,12 +73,12 @@ class GoogleImportIT extends GoogleIT {
 
     // I08 T1 (CA1)
     @Test
-    void eventoNovoViraCompromissoEEventoCanceladoORemove() throws Exception {
+    void eventoNovoViraCompromissoEEventoCanceladoORemove() {
         completa(pagina("token-1", evento("g1", "confirmed", "Consulta")));
         incremental("token-1", 200, pagina("token-2", evento("g1", "cancelled", "Consulta")));
 
-        // Pelo cron, como em produção
-        mockMvc.perform(post("/internal/reminders/dispatch").header("X-Cron-Secret", CRON_SECRET)).andExpect(status().isOk());
+        // Pelo importAll(), como o agendador interno em produção
+        importer.importAll();
 
         assertThat(importados()).singleElement().satisfies(c -> {
             assertThat(c).containsEntry("title", "Consulta").containsEntry("google_event_id", "g1").containsEntry("location", "Consultório");

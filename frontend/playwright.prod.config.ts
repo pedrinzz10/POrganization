@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Smoke test contra o deploy real (B11). Não sobe servidor local.
-// Uso: PROD_BASE_URL=https://porganization.vercel.app PROD_API_URL=https://porganization-api.onrender.com/api \
+// Uso: PROD_BASE_URL=https://porganization.vercel.app PROD_API_URL=https://porg-api.lynxpdv.cloud/api \
 //      E2E_USER_EMAIL=... E2E_USER_PASSWORD=... npm run e2e:prod
 export default defineConfig({
   testDir: './e2e',

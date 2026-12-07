@@ -16,6 +16,25 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/auth/signup/signup.component').then((m) => m.SignupComponent),
   },
+  // Telas abertas pelos links dos e-mails: públicas, sem o authGuard
+  {
+    path: 'confirmar-email',
+    title: 'Confirmar e-mail · POrganization',
+    loadComponent: () =>
+      import('./features/auth/confirm-email/confirm-email.component').then((m) => m.ConfirmEmailComponent),
+  },
+  {
+    path: 'esqueci-senha',
+    title: 'Esqueci minha senha · POrganization',
+    loadComponent: () =>
+      import('./features/auth/forgot-password/forgot-password.component').then((m) => m.ForgotPasswordComponent),
+  },
+  {
+    path: 'redefinir-senha',
+    title: 'Criar senha nova · POrganization',
+    loadComponent: () =>
+      import('./features/auth/reset-password/reset-password.component').then((m) => m.ResetPasswordComponent),
+  },
   {
     path: '',
     canActivate: [authGuard],

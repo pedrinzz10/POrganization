@@ -21,14 +21,19 @@ SERVICE_FILE="$ROOT/deploy/backup/porg-backup.service"
 DOC_FILE="$ROOT/docs/deploy-vps.md"
 
 CONTAINER="porg-postgres"
+VPS_CONTAINER="porg-postgres-v12-test-$$"
 TEST_LABEL="porganization.test=v10-backup"
 TMP="$(mktemp -d)"
 created_container=false
+created_vps_container=false
 failures=0
 
 cleanup() {
   if [ "$created_container" = true ]; then
     docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  fi
+  if [ "$created_vps_container" = true ]; then
+    docker rm -f "$VPS_CONTAINER" >/dev/null 2>&1 || true
   fi
   rm -rf "$TMP"
 }
@@ -87,9 +92,9 @@ supports_posix_perms() {
 }
 
 wait_postgres() {
-  local name="$1"
+  local name="$1" user="${2:-postgres}" db="${3:-postgres}"
   for _ in $(seq 1 30); do
-    if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1; then
+    if docker exec "$name" pg_isready -h 127.0.0.1 -U "$user" -d "$db" >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
@@ -399,6 +404,82 @@ EOF
       ok "T2 (CA2): porg-restore-check.sh ignorou snapshot mais novo de outra tag e restaurou tag porganization"
     else
       fail "T2 (CA2): porg-restore-check.sh saiu 0 mas não conferiu as tabelas do snapshot porganization: $out"
+    fi
+  fi
+fi
+
+# ---------- V12: backup e restore-check com POSTGRES_USER/POSTGRES_DB do próprio container ----------
+echo "== V12: backup e restore-check com usuário/banco porganization sem env"
+if [ ! -f "$BACKUP_SCRIPT" ] || [ ! -f "$RESTORE_CHECK_SCRIPT" ]; then
+  fail "V12: scripts de backup não encontrados"
+else
+  docker run -d --name "$VPS_CONTAINER" \
+    --label "$TEST_LABEL" \
+    -e POSTGRES_USER=porganization \
+    -e POSTGRES_DB=porganization \
+    -e POSTGRES_PASSWORD="$DB_PASS" \
+    postgres:17 >/dev/null
+  created_vps_container=true
+
+  if ! wait_postgres "$VPS_CONTAINER" porganization porganization; then
+    echo "ERRO DE SETUP: $VPS_CONTAINER não ficou pronto em 30s" >&2
+    exit 1
+  fi
+
+  docker exec -i "$VPS_CONTAINER" psql -v ON_ERROR_STOP=1 -U porganization -d porganization >/dev/null <<'SQL'
+CREATE TABLE v12_contas (
+  id SERIAL PRIMARY KEY,
+  nome TEXT NOT NULL
+);
+INSERT INTO v12_contas (nome) VALUES ('carteira'), ('nubank');
+
+CREATE TABLE v12_metas (
+  id SERIAL PRIMARY KEY,
+  titulo TEXT NOT NULL
+);
+INSERT INTO v12_metas (titulo) VALUES ('reserva'), ('viagem'), ('curso'), ('notebook');
+SQL
+
+  mkdir -p "$TMP/vps-restic-repo" "$TMP/vps-local-backups"
+  RESTIC_REPOSITORY="$TMP/vps-restic-repo" restic init >/dev/null
+
+  vps_backup_code=0
+  vps_backup_out="$(
+    unset POSTGRES_USER POSTGRES_DB
+    POSTGRES_CONTAINER="$VPS_CONTAINER" \
+    RESTIC_REPOSITORY="$TMP/vps-restic-repo" \
+    BACKUP_DIR="$TMP/vps-local-backups" \
+    bash "$BACKUP_SCRIPT" 2>&1
+  )" || vps_backup_code=$?
+
+  if [ "$vps_backup_code" -ne 0 ]; then
+    fail "V12: porg-backup.sh sem POSTGRES_USER/POSTGRES_DB falhou no container porganization (exit $vps_backup_code): $vps_backup_out"
+  else
+    vps_snaps="$(RESTIC_REPOSITORY="$TMP/vps-restic-repo" count_snapshots)"
+    if [ "$vps_snaps" = "1" ]; then
+      ok "V12: porg-backup.sh sem POSTGRES_USER/POSTGRES_DB usou o usuário/banco do container e criou 1 snapshot"
+    else
+      fail "V12: esperado 1 snapshot no repo do container porganization, encontrado $vps_snaps"
+    fi
+  fi
+
+  if [ "$vps_backup_code" -ne 0 ]; then
+    fail "V12: porg-restore-check.sh sem POSTGRES_USER/POSTGRES_DB não pôde validar porque o backup do container porganization falhou"
+  else
+    vps_rc_code=0
+    vps_rc_out="$(
+      unset POSTGRES_USER POSTGRES_DB
+      POSTGRES_CONTAINER="$VPS_CONTAINER" \
+      RESTIC_REPOSITORY="$TMP/vps-restic-repo" \
+      bash "$RESTORE_CHECK_SCRIPT" 2>&1
+    )" || vps_rc_code=$?
+    if [ "$vps_rc_code" -ne 0 ]; then
+      fail "V12: porg-restore-check.sh sem POSTGRES_USER/POSTGRES_DB falhou no container porganization (exit $vps_rc_code): $vps_rc_out"
+    elif printf '%s\n' "$vps_rc_out" | grep -qE 'v12_contas[^0-9]+2([^0-9]|$)' \
+      && printf '%s\n' "$vps_rc_out" | grep -qE 'v12_metas[^0-9]+4([^0-9]|$)'; then
+      ok "V12: porg-restore-check.sh sem POSTGRES_USER/POSTGRES_DB saiu 0 e comparou as contagens (v12_contas=2, v12_metas=4)"
+    else
+      fail "V12: porg-restore-check.sh saiu 0 mas não imprimiu as contagens esperadas (v12_contas=2 e v12_metas=4): $vps_rc_out"
     fi
   fi
 fi

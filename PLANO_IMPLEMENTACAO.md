@@ -7,18 +7,18 @@ Plano para o Pedro executar no Claude Code local, no repositório `pedrinzz10/PO
 | Item | Decisão |
 |---|---|
 | Backend | Java 21, Spring Boot 4.x (última estável, starters modulares), Spring Web MVC, Validation, Data JPA, Flyway (`spring-boot-starter-flyway` + `flyway-database-postgresql`), Security (OAuth2 Resource Server), Actuator; Jackson 3 com `BigDecimal` serializado como string |
-| Banco | Supabase Postgres (17), migrações versionadas com Flyway em `backend/src/main/resources/db/migration`; conexão pelo session pooler (porta 5432) |
-| Segurança do banco | toda tabela do schema `public` com RLS ativo e sem policies, para a Data API do Supabase (anon key pública) não acessar nada; o backend conecta como `postgres` e não é afetado |
-| Auth | Supabase Auth no frontend (`@supabase/supabase-js`); o backend só valida o JWT do Supabase (JWKS com JWT Signing Keys assimétricas, issuer e audience `authenticated`) e usa o `sub` como `user_id` |
+| Banco | Postgres 17 em container (`porg-postgres`) no Docker Compose da VPS, sem porta publicada; migrações versionadas com Flyway em `backend/src/main/resources/db/migration` |
+| Segurança do banco | banco só na rede interna do compose; toda tabela do schema `public` segue com RLS ativo e sem policies (herança da etapa 1), e a API conecta como dona das tabelas, sem ser afetada |
+| Auth | login próprio da API (`/api/auth/*`): senha com bcrypt, access token JWT ES256 de 15 min assinado pela API (`AUTH_JWT_PRIVATE_KEY`, issuer `AUTH_ISSUER`, audience `authenticated`), refresh token opaco de 30 dias com rotação; o `sub` é o `user_id` |
 | Frontend | Angular 21+ (última estável), standalone components, zoneless, signals, roteamento com lazy loading, Angular Material + CDK; arquivos com sufixo de tipo (`.component.ts`, `.service.ts`) |
-| Deploy | API no Render (Docker), Angular na Vercel, banco e auth no Supabase |
+| Deploy | Angular na Vercel; API Spring + Postgres em Docker Compose na VPS da Hostinger, atrás do Traefik existente (`https://porg-api.lynxpdv.cloud`), publicados pelo job `deploy` do `backend.yml`; jobs com `@Scheduled` dentro da API; backup diário com `restic` (V10). Até a etapa 9: Render e Supabase |
 | Testes backend | JUnit 5 + AssertJ + Mockito (unitário); `@SpringBootTest`/`@DataJpaTest` + Testcontainers Postgres + MockMvc (integração); GreenMail (e-mail) e WireMock (APIs externas) |
 | Testes frontend | Vitest (runner padrão do Angular CLI) com TestBed (componente/serviço), timers com `vi.useFakeTimers()` em vez de `fakeAsync`; Playwright (e2e) |
 | Dinheiro | `BigDecimal` no Java, `NUMERIC(14,2)` no banco, arredondamento `HALF_EVEN` só quando necessário (parcelas) |
 | Datas | `LocalDate`/`LocalTime`/`OffsetDateTime`; fuso do usuário padrão `America/Sao_Paulo` |
 | Multiusuário | toda tabela de dados tem `user_id uuid not null`; todo repositório filtra por usuário; acesso a registro de outro usuário responde **404** |
 
-Pacotes do backend: `com.porganization.{config,security,common,commitments,studies,finance,notifications,integrations,today}`.
+Pacotes do backend: `com.porganization.{config,security,auth,common,commitments,studies,finance,tasks,notifications,integrations,today}`.
 Pastas do frontend: `frontend/src/app/{core,shared,layout,features/{auth,today,commitments,studies,finance,settings}}`.
 
 ## 2. Esquema da spec
@@ -2877,16 +2877,16 @@ A API e o banco saem do Render e do Supabase para a VPS da Hostinger (KVM 1: 1 v
 
 | Decisão | Por quê |
 |---|---|
-| Login na própria API: `/api/auth/*`, senha com bcrypt, access token JWT ES256 de 15 min assinado pela API, refresh token opaco de 30 dias com rotação | sem container nem dependência do Supabase; o hash `$2a$` do Supabase é lido pelo `BCryptPasswordEncoder`, então os usuários migram com o mesmo UUID e a mesma senha |
+| Login na própria API: `/api/auth/*`, senha com bcrypt, access token JWT ES256 de 15 min assinado pela API, refresh token opaco de 30 dias com rotação | sem container nem dependência do Supabase |
 | Refresh token no `localStorage`, não em cookie | o frontend (`*.vercel.app`) e a API (`lynxpdv.cloud`) são sites diferentes; cookie de terceiro é bloqueado pelos navegadores. É o mesmo lugar onde o `supabase-js` guarda a sessão hoje; a rotação com detecção de reuso limita o estrago de um token roubado |
 | Endereço `https://porg-api.lynxpdv.cloud`, roteado pelo Traefik que já existe na VPS, só para `PathPrefix(/api)` | registro DNS sem custo; nada novo nas portas 80/443; `/internal/**` e `/actuator/**` ficam inacessíveis de fora |
 | Compose próprio (`porg-api` + `porg-postgres` 17), sem `ports:` publicadas, com limites de memória (768 MB, 512 MB) | isola do Lynx PDV, que continua intocado |
 | Jobs com `@Scheduled` dentro da API | na VPS a API não hiberna; o cron externo e o `CRON_SECRET` saem na virada |
-| Banco novo criado pelo Flyway e só os dados copiados do Supabase (`--data-only`) | nada do Supabase (schemas `auth`, `storage`, `rls_auto_enable`) vem junto; o baseline na versão 0 deixa de ser necessário |
+| Banco novo e vazio criado pelo Flyway, sem migração de dados | o projeto do Supabase foi excluído (confirmado em 2026-12-07), então não há o que copiar: a conta é criada de novo pelo app depois da virada; o baseline na versão 0 deixa de ser necessário |
 | RLS sem policies continua em toda tabela | não protege mais nada fora do Supabase, mas tirar exige mexer em todas as tabelas; fica para depois da virada |
 | Backup diário `pg_dump` + `restic` para o Cloudflare R2, além do backup semanal da Hostinger | restaurar o snapshot da Hostinger volta a VPS inteira, inclusive o Lynx |
 
-Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B11, deploy no Render e no Supabase, deixou de ser pré-requisito: o projeto do Supabase não responde mais e a etapa 9 substitui esse deploy); V02 e V03 rodam juntas depois da V01 (cada uma no seu controller); V04 depois da V02 (usa o envio de e-mail e os tokens de e-mail dela); V05 depois de V02 e V03; V11 depois de V03 e V04; V06 depois de V04 e V05; V12 é a virada, por último. Uma spec só começa quando as dependências tiveram testes verdes, revisão aprovada e PR mergeado. V01 a V06 e V11 fazem merge na branch de integração `etapa-9-vps` (elas trocam o login e derrubariam a produção atual); V07 a V10 vão direto para a `main`; a V12 leva a `etapa-9-vps` para a `main`. Toda migração nova desta etapa fica na V33 (só a V01 cria tabela).
+Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B11, deploy no Render e no Supabase, deixou de ser pré-requisito: o projeto do Supabase não responde mais e a etapa 9 substitui esse deploy); V02 e V03 rodam juntas depois da V01 (cada uma no seu controller); V04 depois da V02 (usa o envio de e-mail e os tokens de e-mail dela); V05 depois de V02 e V03; V11 depois de V02, V03, V09 e V10 (ensaia o stack inteiro); V06 depois de V04 e V05; V12 é a virada, por último. Uma spec só começa quando as dependências tiveram testes verdes, revisão aprovada e PR mergeado. V01 a V06 e V11 fazem merge na branch de integração `etapa-9-vps` (elas trocam o login e derrubariam a produção atual); V07 a V10 vão direto para a `main`; a V12 leva a `etapa-9-vps` para a `main`. Toda migração nova desta etapa fica na V33 (só a V01 cria tabela).
 
 ```json
 [
@@ -2914,7 +2914,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       "render.yaml"
     ],
     "dependencias": ["B04"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "A V33 cria app_users, refresh_tokens e email_tokens com RLS ativo; dois usuários com 'Pedro@x.com' e 'pedro@x.com' não podem coexistir; apagar o usuário apaga os tokens dele." },
       { "id": "CA2", "descricao": "O token emitido pelo JwtService tem header alg ES256 com kid, e claims sub (UUID do usuário), email, iss = AUTH_ISSUER, aud = authenticated, iat e exp = iat + 15 min; GET /api/me com ele responde 200 com o mesmo userId." },
@@ -2948,7 +2948,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       "backend/src/main/resources/application-dev.yml"
     ],
     "dependencias": ["V01"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "POST /api/auth/signup com e-mail novo e senha válida responde 202, cria o usuário com email_confirmed_at nulo e senha em bcrypt (nunca em texto), e envia um e-mail com link para /confirmar-email?token=." },
       { "id": "CA2", "descricao": "Com e-mail já cadastrado, a resposta é idêntica (202, mesmo corpo), nenhum usuário novo é criado e o e-mail enviado avisa que a conta já existe." },
@@ -2980,7 +2980,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       "backend/src/main/java/com/porganization/common/GlobalExceptionHandler.java"
     ],
     "dependencias": ["V01"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "Login com e-mail (sem diferenciar maiúsculas) e senha corretos de usuário confirmado responde 200 com accessToken aceito por GET /api/me, expiresIn 900, refreshToken e user {id, email}." },
       { "id": "CA2", "descricao": "Senha errada e e-mail inexistente respondem o mesmo 401 code invalid_credentials; usuário não confirmado com senha certa responde 403 code email_not_confirmed." },
@@ -3013,7 +3013,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       "backend/src/main/resources/templates/email/redefinir-senha.html"
     ],
     "dependencias": ["V01", "V02"],
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "POST /api/auth/forgot responde 202 com o mesmo corpo para e-mail cadastrado e não cadastrado; só o cadastrado recebe e-mail, com link para /redefinir-senha?token=." },
       { "id": "CA2", "descricao": "POST /api/auth/reset com token válido e senha forte responde 204; o login com a senha nova funciona e com a antiga dá 401." },
@@ -3048,7 +3048,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
     ],
     "dependencias": ["V02", "V03"],
     "conceito_angular": "HttpContextToken: um valor que viaja junto com a requisição e que o interceptor lê, aqui usado para marcar as chamadas de login que não devem receber o Bearer nem derrubar a sessão num 401.",
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "signIn chama POST /api/auth/login, salva a sessão em localStorage['porg-session'] e isAuthenticated() vira true; ao recarregar o app, a sessão salva é lida antes do guard decidir." },
       { "id": "CA2", "descricao": "Com o token a menos de 60 s de expirar, uma requisição à API renova antes e usa o token novo; três requisições simultâneas geram uma única chamada a /api/auth/refresh." },
@@ -3056,7 +3056,8 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       { "id": "CA4", "descricao": "Chamadas a /api/auth/* não recebem Authorization e um 401 delas não chama signOut; as demais chamadas à API recebem o Bearer como antes." },
       { "id": "CA5", "descricao": "invalid_credentials, email_not_confirmed e too_many_attempts aparecem para o usuário com as mensagens em português de hoje." },
       { "id": "CA6", "descricao": "signOut chama POST /api/auth/logout com o refresh token, apaga a sessão e vai para /login mesmo se a API estiver fora." },
-      { "id": "CA7", "descricao": "O package.json não tem @supabase/supabase-js e nenhum arquivo em frontend/src referencia supabase; npm test e os e2e passam com a sessão plantada nova." }
+      { "id": "CA7", "descricao": "O package.json não tem @supabase/supabase-js e nenhum arquivo em frontend/src referencia supabase; npm test e os e2e passam com a sessão plantada nova." },
+      { "id": "CA8", "descricao": "Com duas abas abertas, a aba que precisa renovar primeiro relê localStorage['porg-session'] e usa a sessão que outra aba já renovou; só uma aba por vez chama /api/auth/refresh, e a sessão salva por uma aba vale nas outras (evento storage). Duas abas renovando ao mesmo tempo não derrubam a sessão (a API revoga a família quando o mesmo refresh token é usado duas vezes)." }
     ],
     "testes_dos_criterios": [
       { "id": "T1", "criterio": "CA1", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "Com HttpTestingController: signIn responde 200 → localStorage tem porg-session e isAuthenticated() é true; um AuthService novo com a sessão já salva resolve ready com o usuário." },
@@ -3065,7 +3066,8 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       { "id": "T4", "criterio": "CA4", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.interceptor.spec.ts", "cenario": "POST /api/auth/login sai sem Authorization e o 401 dele não chama signOut; GET /api/me sai com Bearer." },
       { "id": "T5", "criterio": "CA5", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "Respostas com code invalid_credentials, email_not_confirmed e too_many_attempts → signIn rejeita com 'E-mail ou senha incorretos.', 'Confirme seu e-mail...' e 'Muitas tentativas...'." },
       { "id": "T6", "criterio": "CA6", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "signOut com a API respondendo erro de rede → sessão apagada e navegação para /login; com a API ok → POST /api/auth/logout levou o refreshToken." },
-      { "id": "T7", "criterio": "CA7", "tipo": "e2e", "arquivo": "frontend/e2e/navigation.spec.ts", "cenario": "Com entrarComSessaoFalsa plantando porg-session, o app abre em /hoje logado; uma busca por 'supabase' em frontend/src e frontend/package.json não encontra nada." }
+      { "id": "T7", "criterio": "CA7", "tipo": "e2e", "arquivo": "frontend/e2e/navigation.spec.ts", "cenario": "Com entrarComSessaoFalsa plantando porg-session, o app abre em /hoje logado; uma busca por 'supabase' em frontend/src e frontend/package.json não encontra nada." },
+      { "id": "T8", "criterio": "CA8", "tipo": "componente", "arquivo": "frontend/src/app/core/auth/auth.service.spec.ts", "cenario": "Dado sessão quase expirada em memória e localStorage já com um par mais novo (gravado por outra aba), quando freshAccessToken roda, então usa o token do localStorage sem chamar /api/auth/refresh; e dado navigator.locks disponível, então a renovação roda dentro de navigator.locks.request('porg-refresh') e relê o localStorage já dentro do lock (sem a API de locks, cai na renovação única por aba); e dado um evento storage com sessão nova, então isAuthenticated e o próximo Bearer usam a sessão nova; e dado logout em outra aba (porg-session removida), então esta aba encerra a sessão." }
     ]
   },
   {
@@ -3085,7 +3087,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
     ],
     "dependencias": ["V04", "V05"],
     "conceito_angular": "withComponentInputBinding: o parâmetro ?token= da URL chega direto num input() do componente, sem injetar ActivatedRoute.",
-    "status": "pendente",
+    "status": "concluida",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "/confirmar-email?token=X chama POST /api/auth/confirm com X; 204 mostra 'E-mail confirmado' com botão para /login; 400 mostra 'Link inválido ou expirado' e um campo para reenviar a confirmação." },
       { "id": "CA2", "descricao": "/esqueci-senha envia o e-mail para POST /api/auth/forgot e mostra sempre 'Se houver uma conta com este e-mail, enviamos um link.'" },
@@ -3211,37 +3213,38 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
   {
     "id": "V11",
     "etapa": "9-vps",
-    "titulo": "Migração dos usuários e dos dados do Supabase",
-    "acao": "Criar deploy/migrate/export-supabase.sh (pg_dump 17 pelo session pooler: dados do schema public sem flyway_schema_history e sem as tabelas de login, e um CSV de auth.users com id, email, encrypted_password, email_confirmed_at e created_at) e deploy/migrate/import-vps.sh (numa transação só: importa o CSV em app_users mantendo id e hash, restaura os dados com --data-only --disable-triggers e imprime a contagem por tabela dos dois lados). Os arquivos exportados ficam fora do repositório e o script avisa para apagá-los depois. Usuários com encrypted_password vazio (cadastro por link, se houver) entram sem senha e precisam usar o 'esqueci a senha'.",
-    "story": "Como Pedro, quero levar meus dados e minha conta para a VPS e entrar com a mesma senha de hoje.",
+    "titulo": "Primeira subida na VPS com o banco vazio",
+    "acao": "O projeto do Supabase foi excluído, então não há dados nem usuários para migrar: a VPS começa com o banco vazio criado pelo Flyway e a conta é criada de novo pelo app. Criar deploy/docker-compose.test.yml (override do compose da VPS para rodar fora dela: rede local no lugar da rede do Traefik, porta da API só em 127.0.0.1, um Mailpit como SMTP e require-email-confirmation ligado) e scripts/test-primeira-subida.sh, que faz o docker build da imagem de produção, sobe porg-postgres e porg-api com o compose da VPS mais o override e um .env de teste gerado na hora (chave EC descartável), espera o healthcheck e ensaia o caminho da primeira conta pela API; no fim derruba tudo, inclusive os volumes. Criar deploy/confirmar-conta.sh <email>, que roda na VPS (docker exec no porg-postgres) e confirma uma conta ainda não confirmada, para o caso de o SMTP não funcionar no primeiro dia. Acrescentar a seção 'Primeira subida' em docs/deploy-vps.md.",
+    "story": "Como Pedro, quero subir a produção na VPS com o banco vazio e criar minha conta de novo, sabendo antes da virada que o stack inteiro funciona.",
     "arquivos": [
-      "deploy/migrate/export-supabase.sh",
-      "deploy/migrate/import-vps.sh",
-      "deploy/migrate/import-users.sql",
-      "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java"
+      "deploy/docker-compose.test.yml",
+      "scripts/test-primeira-subida.sh",
+      "deploy/confirmar-conta.sh",
+      "docs/deploy-vps.md",
+      "scripts/check-docs-vps.sh"
     ],
-    "dependencias": ["V01", "V03", "V04"],
-    "status": "bloqueada",
-    "nota": "O projeto do Supabase provavelmente foi excluído (o domínio não resolve desde 2026-12-06). Antes de começar, confirmar no painel do Supabase se há projeto ou backup para exportar; se não houver, esta spec deixa de copiar dados e usuários e a VPS começa com o banco vazio criado pelo Flyway.",
+    "dependencias": ["V02", "V03", "V09", "V10"],
+    "status": "concluida",
+    "nota": "Reescrita em 2026-12-07: o projeto do Supabase foi excluído (confirmado pelo Pedro), então a migração de dados e usuários saiu da etapa.",
     "criterios_de_aceite": [
-      { "id": "CA1", "descricao": "Depois do import-users.sql, um usuário do CSV com hash $2a$ do Supabase entra por POST /api/auth/login com a senha original, e o sub do token é o mesmo id de auth.users." },
-      { "id": "CA2", "descricao": "Os dados das tabelas do public ligados a esse id aparecem para ele pela API depois do import (ex.: GET /api/me e uma lista de compromissos)." },
-      { "id": "CA3", "descricao": "Se qualquer passo do import falha, nada fica gravado (transação única) e o script sai diferente de 0." },
-      { "id": "CA4", "descricao": "Usuário com senha vazia no CSV é importado sem conseguir entrar por senha (401) e consegue redefinir pelo esqueci a senha." }
+      { "id": "CA1", "descricao": "Com o compose da VPS mais o override de teste e um Postgres vazio, a imagem de produção sobe healthy, o flyway_schema_history tem todas as versões de V1 à última sem linha de baseline e o banco não tem schemas do Supabase (auth, storage)." },
+      { "id": "CA2", "descricao": "O caminho da primeira conta funciona contra esse stack: cadastro 202; o e-mail chega no Mailpit com o link ${APP_URL}/confirmar-email?token=; confirmar 204; login 200; GET /api/me 200 com o mesmo id do token; criar e listar um compromisso; logout 204; renovar com o refresh token do logout dá 401." },
+      { "id": "CA3", "descricao": "deploy/confirmar-conta.sh <email> confirma uma conta não confirmada (o login passa de 403 email_not_confirmed para 200), não mexe em conta já confirmada, acha a conta sem diferenciar maiúsculas, sai diferente de 0 para e-mail sem conta e não imprime hash nem token." },
+      { "id": "CA4", "descricao": "docs/deploy-vps.md tem a seção 'Primeira subida' (gerar AUTH_JWT_PRIVATE_KEY, preencher o .env, subir, criar a conta pelo app, confirmar pelo e-mail ou pelo confirmar-conta.sh) e não fala mais em exportar ou importar dados do Supabase." }
     ],
     "testes_dos_criterios": [
-      { "id": "T1", "criterio": "CA1", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java", "cenario": "Dado um CSV com id fixo, email e hash $2a$10$ gerado para 'senhaAntiga1', quando roda o import-users.sql no banco de teste, então login com 'senhaAntiga1' → 200 e sub = id fixo." },
-      { "id": "T2", "criterio": "CA2", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java", "cenario": "Com um compromisso já gravado com user_id = id fixo, depois do import e do login, GET /api/commitments do dia traz o compromisso." },
-      { "id": "T3", "criterio": "CA3", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java", "cenario": "CSV com 2 linhas, a segunda com e-mail repetido → o import falha e app_users continua vazio." },
-      { "id": "T4", "criterio": "CA4", "tipo": "integracao", "arquivo": "backend/src/test/java/com/porganization/auth/SupabaseUserImportIT.java", "cenario": "Linha com encrypted_password vazio → importada; login → 401; forgot + reset pelo e-mail do GreenMail → login com a senha nova → 200." }
+      { "id": "T1", "criterio": "CA1", "tipo": "integracao", "arquivo": "scripts/test-primeira-subida.sh", "cenario": "Depois do docker compose up com o override, porg-api fica healthy em até 120 s; select count(*) do flyway_schema_history = número de arquivos V*.sql e nenhuma linha com type BASELINE; select de schemas não traz auth nem storage." },
+      { "id": "T2", "criterio": "CA2", "tipo": "integracao", "arquivo": "scripts/test-primeira-subida.sh", "cenario": "curl em 127.0.0.1: signup de primeira@teste.local → 202; API do Mailpit devolve o e-mail com o token; confirm → 204; login → 200 com accessToken; /api/me → 200 e id igual ao sub; POST e GET de compromisso → 201 e lista com 1; logout → 204; refresh com o token do logout → 401." },
+      { "id": "T3", "criterio": "CA3", "tipo": "integracao", "arquivo": "scripts/test-primeira-subida.sh", "cenario": "Signup de outra conta sem confirmar → login 403; confirmar-conta.sh com o e-mail em maiúsculas (apontado para o container do teste) → sai 0 e login 200; rodar de novo → sai 0 sem mudar email_confirmed_at; e-mail inexistente → sai diferente de 0; a saída não contém $2a$ nem o token." },
+      { "id": "T4", "criterio": "CA4", "tipo": "unitario", "arquivo": "scripts/check-docs-vps.sh", "cenario": "docs/deploy-vps.md contém a seção 'Primeira subida', cita confirmar-conta.sh e AUTH_JWT_PRIVATE_KEY e não contém export-supabase nem import-vps." }
     ]
   },
   {
     "id": "V12",
     "etapa": "9-vps",
-    "titulo": "Virada para a VPS e limpeza do Render e do Supabase",
-    "acao": "Escrever docs/virada-vps.md com o roteiro da virada (dry-run num Preview da Vercel, pausar o cron externo e o Render, export e import da V11, conferir contagens, publicar o frontend, smoke test, quarentena de 2 semanas com Render e Supabase pausados e intactos, e como voltar atrás). Apontar environment.ts para https://porg-api.lynxpdv.cloud/api, trocar o redirect do Google para a URL nova, tirar o InternalCronController, o CRON_SECRET e a liberação de /internal/** do SecurityConfig, apagar render.yaml e atualizar o README, docs/arquitetura.md e a seção 1 deste plano para a arquitetura nova. Criar scripts/smoke-prod.sh. Esta spec só é feita depois da virada manual.",
-    "story": "Como Pedro, quero trocar a produção para a VPS com poucos minutos fora do ar e um caminho claro de volta.",
+    "titulo": "Virada para a VPS e limpeza do Render",
+    "acao": "Escrever docs/virada-vps.md com o roteiro da virada (ensaio com scripts/test-primeira-subida.sh, dry-run num Preview da Vercel, desligar o cron externo e suspender o Render, subir o stack na VPS com o banco vazio, publicar o frontend, criar a conta pelo app, smoke test, e como voltar atrás: deploy anterior na VPS e deployment anterior na Vercel, já que não há mais Render nem Supabase para onde voltar). Apontar environment.ts para https://porg-api.lynxpdv.cloud/api, trocar o redirect do Google para a URL nova, tirar o InternalCronController, o CRON_SECRET e a liberação de /internal/** do SecurityConfig, apagar render.yaml e atualizar o README, docs/arquitetura.md e a seção 1 deste plano para a arquitetura nova. Criar scripts/smoke-prod.sh. Esta spec só é feita depois da virada manual.",
+    "story": "Como Pedro, quero colocar a produção de volta no ar, agora na VPS, com um roteiro claro e um jeito de desfazer um deploy ruim.",
     "arquivos": [
       "docs/virada-vps.md",
       "scripts/smoke-prod.sh",
@@ -3256,7 +3259,7 @@ Ordem e paralelismo: V01, V07, V08, V09 e V10 não dependem umas das outras (a B
       "PLANO_IMPLEMENTACAO.md"
     ],
     "dependencias": ["V05", "V06", "V07", "V08", "V09", "V10", "V11"],
-    "status": "pendente",
+    "status": "em_revisao",
     "criterios_de_aceite": [
       { "id": "CA1", "descricao": "scripts/smoke-prod.sh contra https://porg-api.lynxpdv.cloud passa: /api/health 200 com certificado válido, /internal/reminders/dispatch e /actuator/env 404 por fora, e api.lynxpdv.cloud (Lynx) continua respondendo." },
       { "id": "CA2", "descricao": "environment.ts aponta para https://porg-api.lynxpdv.cloud/api e não há mais render.yaml, InternalCronController, CRON_SECRET nem /internal/** no código e na configuração." },

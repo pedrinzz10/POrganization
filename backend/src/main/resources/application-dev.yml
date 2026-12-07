@@ -1,4 +1,4 @@
-# Perfil dev: roda localmente contra o Supabase.
+# Perfil dev: roda localmente contra um Postgres seu (DB_URL no .env).
 # Os valores vêm do .env na raiz do repositório (copie do .env.example).
 # Rode de dentro de backend/: ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 spring:
@@ -10,3 +10,7 @@ spring:
     password: ${DB_PASSWORD}
     hikari:
       maximum-pool-size: 3
+porganization:
+  auth:
+    # Sem SMTP local: a conta já nasce confirmada
+    require-email-confirmation: false

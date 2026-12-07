@@ -62,7 +62,7 @@ describe('LoginComponent', () => {
   });
 
   // B07 T2 (CA2)
-  it('com erro do Supabase, mostra a mensagem na tela', async () => {
+  it('com erro da API, mostra a mensagem na tela', async () => {
     auth.signIn.mockRejectedValue(new Error('Invalid login'));
     await preencher('pedro@teste.com', 'segredo123');
 
@@ -70,5 +70,14 @@ describe('LoginComponent', () => {
 
     expect(element.textContent).toContain('Invalid login');
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  // V06 CA4
+  it('tem o link "Esqueci minha senha" apontando para /esqueci-senha', () => {
+    const link = Array.from(element.querySelectorAll<HTMLAnchorElement>('a')).find((a) =>
+      a.textContent?.includes('Esqueci minha senha'),
+    );
+    expect(link, 'esperava um link "Esqueci minha senha"').toBeTruthy();
+    expect(link!.getAttribute('href')).toBe('/esqueci-senha');
   });
 });
