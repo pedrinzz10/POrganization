@@ -5163,7 +5163,7 @@
         "V03"
       ],
       "conceito_angular": "HttpContextToken: um valor que viaja junto com a requisição e que o interceptor lê, aqui usado para marcar as chamadas de login que não devem receber o Bearer nem derrubar a sessão num 401.",
-      "status": "pendente",
+      "status": "em_andamento",
       "criterios_de_aceite": [
         {
           "id": "CA1",
