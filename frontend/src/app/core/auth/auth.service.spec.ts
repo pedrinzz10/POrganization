@@ -14,6 +14,7 @@ import {
   provideRouter,
 } from '@angular/router';
 import { environment } from '../../../environments/environment';
+import { SKIP_AUTH } from './auth-api';
 import { authGuard } from './auth.guard';
 import { authInterceptor } from './auth.interceptor';
 import { AuthService } from './auth.service';
@@ -21,6 +22,10 @@ import { AuthService } from './auth.service';
 const API = environment.apiUrl;
 const LOGIN = `${API}/auth/login`;
 const SIGNUP = `${API}/auth/signup`;
+const CONFIRM = `${API}/auth/confirm`;
+const RESEND_CONFIRMATION = `${API}/auth/resend-confirmation`;
+const FORGOT = `${API}/auth/forgot`;
+const RESET = `${API}/auth/reset`;
 const REFRESH = `${API}/auth/refresh`;
 const LOGOUT = `${API}/auth/logout`;
 const CHAVE = 'porg-session';
@@ -769,6 +774,143 @@ describe('AuthService (sessão pela API)', () => {
         expect(service.isAuthenticated()).toBe(false);
         expect(service.accessToken()).toBeNull();
         expect(localStorage.getItem(CHAVE)).toBeNull();
+      },
+    );
+  });
+
+  describe('confirmação de e-mail e recuperação de senha (V06)', () => {
+    it('confirmEmail faz POST /api/auth/confirm com { token } e traduz erro 400 do ProblemDetail', async () => {
+      const service = await criarServico();
+
+      const ok = semRejeicaoSolta(service.confirmEmail('tok-1'));
+      await esperar();
+      const reqOk = httpMock.expectOne(CONFIRM);
+      expect(reqOk.request.method).toBe('POST');
+      expect(reqOk.request.body).toEqual({ token: 'tok-1' });
+      reqOk.flush(null, { status: 204, statusText: 'No Content' });
+      await expect(ok).resolves.toBeUndefined();
+
+      const falha = service.confirmEmail('tok-expirado').catch((e: unknown) => e);
+      await esperar();
+      httpMock.expectOne(CONFIRM).flush(
+        {
+          type: 'about:blank',
+          title: 'Requisição inválida',
+          status: 400,
+          detail: 'Um ou mais campos são inválidos.',
+          errors: [{ field: 'token', message: 'Link inválido ou expirado.' }],
+        },
+        { status: 400, statusText: 'Bad Request' },
+      );
+      const erro = await falha;
+      expect(erro).toBeInstanceOf(Error);
+      expect((erro as Error).message).toContain('Link inválido ou expirado');
+    });
+
+    it('resendConfirmation faz POST /api/auth/resend-confirmation com { email }', async () => {
+      const service = await criarServico();
+
+      const reenvio = semRejeicaoSolta(service.resendConfirmation('pedro@teste.com'));
+      await esperar();
+      const req = httpMock.expectOne(RESEND_CONFIRMATION);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ email: 'pedro@teste.com' });
+      req.flush(
+        { message: 'Se o e-mail puder ser usado, enviaremos as instruções para ele.' },
+        { status: 202, statusText: 'Accepted' },
+      );
+      await expect(reenvio).resolves.toBeUndefined();
+    });
+
+    it('forgotPassword faz POST /api/auth/forgot com { email }', async () => {
+      const service = await criarServico();
+
+      const pedido = semRejeicaoSolta(service.forgotPassword('pedro@teste.com'));
+      await esperar();
+      const req = httpMock.expectOne(FORGOT);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ email: 'pedro@teste.com' });
+      req.flush(
+        { message: 'Se houver uma conta com este e-mail, enviaremos um link para redefinir a senha.' },
+        { status: 202, statusText: 'Accepted' },
+      );
+      await expect(pedido).resolves.toBeUndefined();
+    });
+
+    it('resetPassword faz POST /api/auth/reset com { token, password } e traduz erro 400 do ProblemDetail', async () => {
+      const service = await criarServico();
+
+      const ok = semRejeicaoSolta(service.resetPassword('tok-reset', 'novaSenha1'));
+      await esperar();
+      const reqOk = httpMock.expectOne(RESET);
+      expect(reqOk.request.method).toBe('POST');
+      expect(reqOk.request.body).toEqual({ token: 'tok-reset', password: 'novaSenha1' });
+      reqOk.flush(null, { status: 204, statusText: 'No Content' });
+      await expect(ok).resolves.toBeUndefined();
+
+      const falha = service.resetPassword('tok-invalido', 'novaSenha1').catch((e: unknown) => e);
+      await esperar();
+      httpMock.expectOne(RESET).flush(
+        {
+          type: 'about:blank',
+          title: 'Requisição inválida',
+          status: 400,
+          detail: 'Um ou mais campos são inválidos.',
+          errors: [{ field: 'token', message: 'Link inválido ou expirado.' }],
+        },
+        { status: 400, statusText: 'Bad Request' },
+      );
+      const erro = await falha;
+      expect(erro).toBeInstanceOf(Error);
+      expect((erro as Error).message).toContain('Link inválido ou expirado');
+    });
+
+    const chamadasPublicas = [
+      {
+        nome: 'confirmEmail',
+        url: CONFIRM,
+        executar: (s: AuthService) => s.confirmEmail('tok-1'),
+      },
+      {
+        nome: 'resendConfirmation',
+        url: RESEND_CONFIRMATION,
+        executar: (s: AuthService) => s.resendConfirmation('pedro@teste.com'),
+      },
+      {
+        nome: 'forgotPassword',
+        url: FORGOT,
+        executar: (s: AuthService) => s.forgotPassword('pedro@teste.com'),
+      },
+      {
+        nome: 'resetPassword',
+        url: RESET,
+        executar: (s: AuthService) => s.resetPassword('tok-1', 'novaSenha1'),
+      },
+    ];
+
+    it.each(chamadasPublicas)(
+      '$nome usa SKIP_AUTH, sai sem Bearer mesmo com sessão ativa e 401 não chama signOut',
+      async ({ url, executar }) => {
+        salvar(sessao('access-atual', 'refresh-atual', 10 * 60_000));
+        const service = await criarServico();
+        const signOut = vi.spyOn(service, 'signOut');
+
+        const chamada = executar(service).catch((e: unknown) => e);
+        await esperar();
+
+        const req = httpMock.expectOne(url);
+        expect(req.request.context.get(SKIP_AUTH)).toBe(true);
+        expect(req.request.headers.has('Authorization')).toBe(false);
+        req.flush(problema(401, 'unauthorized', 'Não autenticado.'), {
+          status: 401,
+          statusText: 'Unauthorized',
+        });
+        await chamada;
+        await esperar();
+
+        expect(signOut).not.toHaveBeenCalled();
+        expect(service.isAuthenticated()).toBe(true);
+        expect(localStorage.getItem(CHAVE)).not.toBeNull();
       },
     );
   });

@@ -180,6 +180,22 @@ export class AuthService {
     return { needsEmailConfirmation: true };
   }
 
+  async confirmEmail(_token: string): Promise<void> {
+    throw new Error('não implementado');
+  }
+
+  async resendConfirmation(_email: string): Promise<void> {
+    throw new Error('não implementado');
+  }
+
+  async forgotPassword(_email: string): Promise<void> {
+    throw new Error('não implementado');
+  }
+
+  async resetPassword(_token: string, _password: string): Promise<void> {
+    throw new Error('não implementado');
+  }
+
   /** Sai na hora: apaga a sessão local e vai para /login; a API é avisada em segundo plano. */
   async signOut(): Promise<void> {
     const sessao = this._session();
