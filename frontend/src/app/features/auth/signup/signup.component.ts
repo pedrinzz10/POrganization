@@ -1,16 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
-import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
-
-function senhasIguais(group: AbstractControl): ValidationErrors | null {
-  const { password, confirmation } = group.value as { password: string; confirmation: string };
-  return confirmation && password !== confirmation ? { senhasDiferentes: true } : null;
-}
+import { MENSAGEM_REGRA_SENHA, regraSenha, senhasIguais } from '../senha';
 
 @Component({
   selector: 'app-signup',
@@ -28,6 +24,12 @@ function senhasIguais(group: AbstractControl): ValidationErrors | null {
             <p class="auth__info" role="status">
               Enviamos um link de confirmação para o seu e-mail. Depois de confirmar, é só entrar.
             </p>
+            @if (resendMessage(); as message) {
+              <p class="auth__info" role="status">{{ message }}</p>
+            }
+            <button mat-stroked-button type="button" (click)="resend()" [disabled]="resending()">
+              {{ resending() ? 'Reenviando...' : 'Reenviar e-mail de confirmação' }}
+            </button>
           } @else {
             <form [formGroup]="form" (ngSubmit)="submit()" class="auth__form">
               <mat-form-field>
@@ -42,7 +44,7 @@ function senhasIguais(group: AbstractControl): ValidationErrors | null {
                 <mat-label>Senha</mat-label>
                 <input matInput type="password" formControlName="password" autocomplete="new-password" required />
                 @if (form.controls.password.invalid) {
-                  <mat-error>Use pelo menos 8 caracteres, com letras e números.</mat-error>
+                  <mat-error>{{ regraSenha }}</mat-error>
                 }
               </mat-form-field>
 
@@ -78,8 +80,7 @@ export class SignupComponent {
   readonly form = inject(FormBuilder).nonNullable.group(
     {
       email: ['', [Validators.required, Validators.email]],
-      // Mesma regra da API: 8+ caracteres com ao menos uma letra e um número
-      password: ['', [Validators.required, Validators.minLength(8), Validators.pattern(/^(?=.*\p{L})(?=.*\d).*$/u)]],
+      password: ['', regraSenha],
       confirmation: ['', Validators.required],
     },
     { validators: senhasIguais },
@@ -88,6 +89,9 @@ export class SignupComponent {
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly confirmationSent = signal(false);
+  readonly resending = signal(false);
+  readonly resendMessage = signal<string | null>(null);
+  readonly regraSenha = MENSAGEM_REGRA_SENHA;
 
   async submit(): Promise<void> {
     if (this.form.invalid || this.loading()) {
@@ -104,6 +108,23 @@ export class SignupComponent {
       this.error.set(e instanceof Error ? e.message : 'Não foi possível criar a conta. Tente de novo.');
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  /** Reenvia o link de confirmação para o e-mail do cadastro. */
+  async resend(): Promise<void> {
+    if (this.resending()) {
+      return;
+    }
+    this.resending.set(true);
+    this.resendMessage.set(null);
+    try {
+      await this.auth.resendConfirmation(this.form.getRawValue().email);
+      this.resendMessage.set('Pronto! Se o e-mail puder ser usado, um novo link chega em instantes.');
+    } catch (e) {
+      this.resendMessage.set(e instanceof Error ? e.message : 'Não foi possível reenviar. Tente de novo.');
+    } finally {
+      this.resending.set(false);
     }
   }
 }
