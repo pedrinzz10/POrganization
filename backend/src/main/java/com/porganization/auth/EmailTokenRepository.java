@@ -1,6 +1,5 @@
 package com.porganization.auth;
 
-import java.util.List;
 import java.util.Optional;
 import java.time.Instant;
 import java.util.UUID;
@@ -13,10 +12,17 @@ public interface EmailTokenRepository extends JpaRepository<EmailToken, UUID> {
 
     Optional<EmailToken> findByTokenHash(String tokenHash);
 
-    List<EmailToken> findByUserIdAndPurposeAndUsedAtIsNull(UUID userId, String purpose);
-
     /** Consumo atômico: marca como usado só se ainda estiver livre e válido; devolve 1 para quem ganhou a disputa. */
     @Modifying
     @Query("update EmailToken t set t.usedAt = :now where t.id = :id and t.usedAt is null and t.expiresAt > :now")
     int markUsedIfValid(@Param("id") UUID id, @Param("now") Instant now);
+
+    /** Invalida os tokens livres do usuário criados antes do informado; em empate de created_at os dois ficam válidos. */
+    @Modifying
+    @Query("""
+            update EmailToken t set t.usedAt = :now
+            where t.userId = :userId and t.purpose = :purpose and t.usedAt is null and t.id <> :newId
+              and t.createdAt < (select n.createdAt from EmailToken n where n.id = :newId)""")
+    int markOlderUsed(@Param("userId") UUID userId, @Param("purpose") String purpose,
+            @Param("newId") UUID newId, @Param("now") Instant now);
 }

@@ -79,7 +79,7 @@ public class SignupService {
         EmailTokenService.IssuedToken token = tokens.issueConfirmToken(userId);
         // Só invalida os links anteriores se o novo e-mail saiu
         if (deliver(() -> mailer.sendConfirmation(user.get().getEmail(), token.token()))) {
-            tokens.invalidateOtherConfirmTokens(userId, token.id());
+            tokens.invalidateOlderConfirmTokens(userId, token.id());
         }
     }
 

@@ -44,15 +44,10 @@ public class EmailTokenService {
         return new IssuedToken(saved.getId(), token);
     }
 
-    /** Invalida os CONFIRM_EMAIL ainda não usados do usuário, exceto o informado. */
+    /** Invalida só os CONFIRM_EMAIL do usuário mais antigos que o informado, para reenvios simultâneos não se anularem. */
     @Transactional
-    public void invalidateOtherConfirmTokens(UUID userId, UUID keepId) {
-        Instant now = clock.instant();
-        for (EmailToken old : tokens.findByUserIdAndPurposeAndUsedAtIsNull(userId, EmailToken.CONFIRM_EMAIL)) {
-            if (!old.getId().equals(keepId)) {
-                tokens.markUsedIfValid(old.getId(), now);
-            }
-        }
+    public void invalidateOlderConfirmTokens(UUID userId, UUID newId) {
+        tokens.markOlderUsed(userId, EmailToken.CONFIRM_EMAIL, newId, clock.instant());
     }
 
     @Transactional
