@@ -27,8 +27,8 @@ COPY --from=build --chown=app:app /workspace/extracted/application/ ./
 
 USER app
 
-# O Render define PORT; application.yml usa server.port=${PORT:8080}
+# A porta vem de PORT; application.yml usa server.port=${PORT:8080}
 EXPOSE 8080
 
-# Plano gratuito do Render tem 512 MB: a heap usa até 75% da memória do container
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "org.springframework.boot.loader.launch.JarLauncher"]
+# Container de 768 MB na VPS (1 vCPU): a heap usa até 65%, o resto fica para metaspace e threads
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=65", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "org.springframework.boot.loader.launch.JarLauncher"]
